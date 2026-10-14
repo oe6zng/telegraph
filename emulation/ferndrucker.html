@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Ferndrucker Hoffmann</title>
+<!--
+  Fernschreibmaschine Patent Hoffmann (1895) / Siemens-&-Halske-Ferndrucker – Touch-Emulation
+  RCCW · OE6ZNG · Rev A · Einzel-HTML, keine externen Ressourcen
+
+  PRINZIP (Stiller, Elektroinstallateur II, S. 288–292)
+   Schrittschaltwerk. Eine angetriebene Bürste läuft über einen Stromwender mit 28 Segmenten,
+   abwechselnd an + und − einer in der Mitte geerdeten 24-V-Batterie (±12 V, 50 Ω Vorwiderstand).
+   Jeder Polwechsel = ein Schritt: gepoltes Linienrelais → Fortschaltemagnet → Palette → Steigrad 2×14.
+   Eine gedrückte Taste hebt ihren Stift aus der Stiftbüchse; der Arm bleibt daran stehen, der Stromwender
+   liefert DAUERSTROM für die Tastendauer → nur darauf spricht der träge Druckmagnet an → Druck.
+   Jede Übermittlung beginnt mit Buchstabenweiß aus der Ruhelage; ohne Taste laufen beide Apparate aus
+   und bleiben auf Buchstabenweiß stehen. Die gedrückte Taste wird erst losgelassen, wenn die nächste
+   gedrückt ist (die Emulation hält deshalb die zuletzt getippte Taste, bis die nächste kommt).
+   Unterbrechungstaste (beim Hoffmann vermutlich „Synchronisme"): positiver Dauerstrom, beide stehen.
+
+  KONFIG (am Original zu prüfen): Radfolge, Zeichenbelegung (hier nach Siemens Abb. 551), Schrittrate.
+
+  ZEILENENDE (Konvention für die tty-Kette, nicht historisch): Ziffernweiß direkt gefolgt von Buchstabenweiß → CR.
+
+  PROTOKOLL zum Kasten (Textzeilen, WebSocket oder WebSerial 115200 Bd)
+   Browser → Kasten:  HALLO · TASTE <pos 0..27> · UNTERBRECHUNG · ZEICHEN <hh> (nur Simulation)
+   Kasten → Browser:  SCHRITT <pos> · DRUCK <pos> · RUHE · LINIE <+|-|0> · INFO <text> · FEHLER <text>
+-->
+<style>
+:root{
+  --dunkel:#150d07; --holz:#4a2a14; --holz2:#6e3f1e; --messing:#d4a84b; --messing-hell:#f5dc95; --messing-dunkel:#6e4c16;
+  --elfenbein:#f2ead6; --papier:#efe3c2; --tinte:#1b1820; --text:#eadcbc; --amber:#ffb347; --rot:#d0442f; --blau:#4f7fd6;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:radial-gradient(ellipse at 40% 10%,#2c1c10,var(--dunkel) 70%);color:var(--text);
+  font-family:Georgia,"Times New Roman",serif;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#app{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh}
+#oben{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px;padding:10px 12px 6px;min-height:0}
+.feld{background:#0007;border:1px solid #6e4c1688;border-radius:8px;padding:8px 10px;min-height:0}
+.feld h2{margin:0 0 4px;font-size:12px;font-weight:normal;letter-spacing:.18em;text-transform:uppercase;color:var(--messing)}
+#werk{display:flex;flex-direction:column;min-height:0;background:linear-gradient(160deg,#3a2a12cc,#0008)}
+#radsvg{flex:1;min-height:0;width:100%}
+#streifenbox{position:relative;height:60px;overflow:hidden;border-radius:3px;
+  background:linear-gradient(#0000,#0000 9px,var(--papier) 9px,var(--papier) 51px,#0000 51px)}
+#streifen{position:absolute;right:50%;top:9px;height:42px;white-space:pre;font:bold 28px/42px "Courier New",Courier,monospace;
+  color:var(--tinte);padding-right:2px}
+#streifen span{display:inline-block;width:.75em;text-align:center}
+#druckmarke{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--rot);opacity:.7}
+#rechts{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;min-height:0}
+#kopf{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;min-width:0}
+.schild{background:linear-gradient(160deg,#e8e6e0,#bdb9b0 50%,#8d8a83);color:#2a2620;border-radius:4px;padding:6px 14px;
+  box-shadow:0 2px 6px #0008,inset 0 1px 0 #fff8;text-align:center;font-family:"Times New Roman",serif}
+.schild{min-width:0}
+.schild b{font-size:clamp(12px,1.2vw,16px);letter-spacing:.14em;display:block}
+.schild small{font-size:clamp(8px,.75vw,11px);letter-spacing:.1em}
+.lampen{display:flex;gap:12px;margin-left:auto}
+.lampe{display:flex;flex-direction:column;align-items:center;font-size:9px;letter-spacing:.1em;gap:3px;color:#c7b48e}
+.lampe i{width:14px;height:8px;border-radius:2px;background:#4a4134;box-shadow:inset 0 1px 2px #0008}
+.lampe.an i{background:#5fe36a;box-shadow:0 0 8px #5fe36a}
+.lampe.gelb i{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.lampe.rot i{background:var(--rot);box-shadow:0 0 8px var(--rot)}
+#mitte{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;min-height:0}
+#wenderbox{display:flex;flex-direction:column}
+#wendersvg{flex:1;min-height:0;width:100%}
+#infobox{display:flex;flex-direction:column;gap:4px;font-size:14px;overflow:hidden}
+.zahl{font:bold 22px/1 "Courier New",monospace;color:var(--messing-hell)}
+.zeile{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+#oszi{width:100%;height:min(120px,13vh);display:block;background:#071007;border-radius:4px;box-shadow:inset 0 0 12px #000}
+.kn{font:inherit;font-size:13px;padding:7px 10px;border-radius:5px;cursor:pointer;min-height:36px;
+  background:linear-gradient(var(--messing-hell),var(--messing));color:#2a1a08;border:1px solid var(--messing-dunkel)}
+.kn:active{filter:brightness(.85)}
+/* Tastatur nach Hoffmann: Holzrahmen, gestufte Messingplatte, schwarze Knöpfe */
+#tastenkasten{padding:10px 16px 12px;background:linear-gradient(#7a4520,#5a3016 40%,#3f210f);box-shadow:inset 0 3px 0 #9a5d33,0 -4px 12px #0008}
+#platte{position:relative;display:flex;gap:14px;align-items:stretch}
+#stufen{flex:1;display:flex;flex-direction:column;gap:0;border-radius:4px;overflow:hidden;box-shadow:0 3px 8px #000a}
+.stufe{display:flex;justify-content:center;gap:clamp(10px,2.4vw,40px);padding:min(1.3vh,10px) 0;
+  background:linear-gradient(#f6dc92,#d2a64a 55%,#a77d2c);border-bottom:3px solid #6b4a14}
+.stufe:nth-child(2){padding-left:3%}.stufe:nth-child(3){padding-left:6%}.stufe:nth-child(4){padding-left:9%}
+.knopf{position:relative;width:min(6.4vh,58px);height:min(6.4vh,58px);border-radius:50%;cursor:pointer;
+  background:radial-gradient(circle at 38% 30%,#5a5550,#1a1715 55%,#050403);box-shadow:0 5px 0 #6b4a14,0 7px 6px #0008,inset 0 -3px 4px #000;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;color:#f2ead6;transition:transform 50ms}
+.knopf .b{font:bold clamp(14px,2.6vh,24px)/1 Georgia,serif}
+.knopf .z{font-size:clamp(9px,1.4vh,13px);line-height:1;opacity:.8;margin-top:1px}
+.knopf.weiss{background:radial-gradient(circle at 38% 30%,#fffdf6,#e9dfc6 60%,#b9ab88);color:#2a2014}
+.knopf.weiss .b{font-size:clamp(10px,1.6vh,14px);font-variant:small-caps;letter-spacing:.05em}
+.knopf.druck{transform:translateY(5px);box-shadow:0 0 0 #6b4a14,inset 0 -3px 4px #000}
+.knopf.stift::after{content:"";position:absolute;top:-4px;right:-4px;width:12px;height:12px;border-radius:50%;background:var(--amber);box-shadow:0 0 10px var(--amber)}
+.knopf.gehalten::after{content:"";position:absolute;top:-4px;right:-4px;width:12px;height:12px;border-radius:50%;background:#5fe36a;box-shadow:0 0 10px #5fe36a}
+#seite{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;padding:0 6px;
+  background:#1a1410;border-radius:4px;box-shadow:inset 0 2px 8px #000}
+#seite .plakette{font-size:9px;letter-spacing:.2em;color:#b8b4aa;font-family:"Times New Roman",serif}
+#sync{width:min(7vh,62px);height:min(7vh,62px)}
+#leiste{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+#leiste .rechts{margin-left:auto;display:flex;gap:8px}
+#setup{position:fixed;top:0;right:0;bottom:0;width:min(380px,100vw);background:#1e140df4;padding:16px;overflow:auto;z-index:10;
+  transform:translateX(105%);transition:transform .2s;box-shadow:-6px 0 20px #000a;-webkit-user-select:text;user-select:text}
+#setup.offen{transform:none}
+#setup h2{margin:0 0 10px;font-size:15px;letter-spacing:.2em;color:var(--messing)}
+.ze{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
+.ze label{font-size:13px;min-width:150px}
+select,input[type=text]{font:inherit;font-size:14px;background:#120d09;color:var(--text);border:1px solid var(--messing-dunkel);border-radius:4px;padding:6px;min-height:34px}
+input[type=text]{flex:1;min-width:0}
+input[type=range]{flex:1;accent-color:var(--messing)}
+.hinweis{font-size:12px;color:#b9a98f;line-height:1.45}
+@media (max-aspect-ratio:4/3){ #oben{grid-template-columns:1fr} #rechts{display:none} }
+</style>
+</head>
+<body>
+<div id="app">
+  <section id="oben">
+    <div class="feld" id="werk">
+      <h2>Typenrad (Buchstaben- und Ziffernscheibe) · Druckpunkt · Streifen</h2>
+      <svg id="radsvg" viewBox="-240 -232 480 452" aria-label="Typenrad"></svg>
+      <div id="streifenbox"><div id="streifen"></div><div id="druckmarke"></div></div>
+    </div>
+    <div id="rechts">
+      <div id="kopf">
+        <div class="schild"><b>FEHRNSCHREIBMASCHINE</b><small>PATENT HOFFMANN · Nº 54082 · EMULATION RCCW OE6ZNG</small></div>
+        <div class="lampen">
+          <div class="lampe" id="lLeitung"><i></i>LEITUNG</div>
+          <div class="lampe" id="lSim"><i></i>SIMULATION</div>
+          <div class="lampe" id="lLauf"><i></i>LAUF</div>
+          <div class="lampe" id="lDruck"><i></i>DRUCK</div>
+        </div>
+      </div>
+      <div id="mitte">
+        <div class="feld" id="wenderbox"><h2>Stromwender · Stiftbüchse</h2><svg id="wendersvg" viewBox="-130 -130 260 260" aria-label="Stromwender"></svg></div>
+        <div class="feld" id="infobox">
+          <h2>Laufwerk</h2>
+          <div class="zeile"><span>Zustand</span><span class="zahl" id="zustand">Ruhe</span></div>
+          <div class="zeile"><span>Rad auf</span><span class="zahl" id="modus">Buchst.</span></div>
+          <div class="zeile"><span>Schritte</span><span class="zahl" id="schritte">0</span></div>
+          <div class="zeile"><span>Zeichen/min</span><span class="zahl" id="zpm">0</span></div>
+          <div class="hinweis" id="statustext" style="margin-top:auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">nicht verbunden</div>
+        </div>
+      </div>
+      <div class="feld"><h2>Linienspannung · ±12 V · letzte 3 s</h2><canvas id="oszi"></canvas></div>
+    </div>
+  </section>
+
+  <section id="tastenkasten">
+    <div id="platte">
+      <div id="stufen" aria-label="Tastatur"></div>
+      <div id="seite"><span class="plakette">SYNCHRONISME</span><div class="knopf weiss" id="sync" title="Unterbrechung / Rückstellung"><span class="b">sync</span></div></div>
+    </div>
+    <div id="leiste">
+      <button class="kn" id="bZeile">ZEILENENDE (Chif. + Lett.)</button>
+      <button class="kn" id="bLos">TASTE LOSLASSEN · AUSLAUFEN</button>
+      <button class="kn" id="bDemo">BEISPIEL: LS ⏎</button>
+      <button class="kn" id="bAb">STREIFEN ABREISSEN</button>
+      <div class="rechts"><button class="kn" id="bSetup">EINSTELLUNGEN</button></div>
+    </div>
+  </section>
+</div>
+
+<aside id="setup">
+  <h2>EINSTELLUNGEN</h2>
+  <div class="ze"><label for="betrieb">Betriebsart</label>
+    <select id="betrieb"><option value="sim">Simulation im Browser</option><option value="leitung">Echte Leitung über Kasten</option></select></div>
+  <div class="ze"><label for="verbindung">Verbindung</label>
+    <select id="verbindung"><option value="keine">keine</option><option value="wlan">WLAN (Perflex-Kasten)</option><option value="seriell">USB seriell (WebSerial)</option></select></div>
+  <div class="ze" id="zeUrl"><label for="url">Kasten</label><input type="text" id="url" spellcheck="false"></div>
+  <div class="ze"><button class="kn" id="verbinden">VERBINDEN</button></div>
+  <hr style="border-color:#4a3b2d">
+  <div class="ze"><label for="srate">Schritte je Sekunde</label><input type="range" id="srate" min="8" max="60" step="1"><span id="sratew"></span></div>
+  <div class="ze"><label for="druckms">Druckstrom (ms)</label><input type="range" id="druckms" min="80" max="500" step="10"><span id="druckmsw"></span></div>
+  <div class="ze"><label for="halt">Auslaufen nach (s)</label><input type="range" id="halt" min="2" max="20" step="1"><span id="haltw"></span></div>
+  <div class="ze"><label for="puffer">Mehrere Tasten</label>
+    <select id="puffer"><option value="fifo">in Tipp-Reihenfolge (Hilfe)</option><option value="original">wie Original: erster Stift im Umlauf</option></select></div>
+  <div class="ze"><label for="autobw">Anfang mit Lett. automatisch</label><input type="checkbox" id="autobw"></div>
+  <div class="ze"><label for="auto">Lett./Chif. automatisch (Notebook-Tastatur)</label><input type="checkbox" id="auto"></div>
+  <div class="ze"><label for="ton">Geräusch</label><input type="checkbox" id="ton"></div>
+  <div class="ze"><button class="kn" id="setupZu">SCHLIESSEN</button></div>
+  <p class="hinweis">Bedienung wie 1900: Die getippte Taste gilt als gedrückt, bis die nächste kommt – das Laufwerk steht so lange auf ihr
+  (Dauerstrom). Erst „Taste loslassen" oder die Auslaufzeit lässt es in die Ruhelage auf Buchstabenweiß laufen.
+  Jede neue Übermittlung beginnt mit <b>Lett.</b> (Buchstabenweiß). Ziffern: zuerst <b>Chif.</b>.
+  Zeichenbelegung nach Siemens Abb. 551, am Hoffmann-Original zu prüfen.</p>
+</aside>
+
+<script>
+'use strict';
+// ---------- KONFIG: Rad und Tastatur ----------
+const N = 28, BW = 0, ZW = 27;                                    // Ruhelage = Buchstabenweiß
+const BU = ['_','A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','_'];
+const ZI = ['_','1','2','3','4','5','6','7','8','9','0','.',',',';',':','?','!',"'",'+','-','§','/','=','(',')','&','"','_'];
+const ASCII = { '§':'#' };
+// Hoffmann-Tastatur (Foto): Reihe 1 Lett. A–F · Reihe 2 G–K Chif. L · Reihe 3 M–S · Reihe 4 T–Z
+const REIHEN = [
+  [BW, 1,2,3,4,5,6],
+  [7,8,9,10,11, ZW, 12],
+  [13,14,15,16,17,18,19],
+  [20,21,22,23,24,25,26]
+];
+const pol = p => (p % 2 === 0 ? +1 : -1);                         // Segmente abwechselnd + / −
+
+// ---------- Einstellungen ----------
+const STD_URL = (location.protocol === 'http:' && location.hostname && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname))
+  ? `ws://${location.hostname}:81/ferndrucker` : 'ws://perflex-telegraph.local:81/ferndrucker';
+const cfg = Object.assign({ betrieb:'sim', verbindung:'keine', url:STD_URL, srate:28, druckms:180, halt:6, puffer:'fifo', autobw:true, auto:true, ton:true }, laden());
+function laden(){ try { return JSON.parse(localStorage.getItem('ferndrucker') || '{}'); } catch(e){ return {}; } }
+function speichern(){ try { localStorage.setItem('ferndrucker', JSON.stringify(cfg)); } catch(e){} }
+try { const q = new URLSearchParams(location.search);
+  if (q.get('kasten')) cfg.url = q.get('kasten');
+  if (q.get('verbindung')) cfg.verbindung = q.get('verbindung');
+  if (q.get('betrieb')) cfg.betrieb = q.get('betrieb');
+} catch(e){}
+
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, a, p, txt){ const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; if (p) p.appendChild(e); return e; }
+function grad(defs, type, id, stops, extra){ const g = el(type, Object.assign({id}, extra || {}), defs); stops.forEach(([o,c]) => el('stop',{offset:o,'stop-color':c},g)); }
+
+// ---------- Typenrad: zwei Scheiben (außen Buchstaben, innen Ziffern) ----------
+const rad = $('radsvg'), dfs = el('defs', {}, rad);
+grad(dfs,'radialGradient','gM',[[0,'#fbe7a6'],[.55,'#d4a84b'],[1,'#7a5418']],{cx:'.4',cy:'.35',r:'.8'});
+grad(dfs,'radialGradient','gG',[[0,'#3a3634'],[1,'#121010']]);
+const sh = el('filter',{id:'sh',x:'-20%',y:'-20%',width:'140%',height:'140%'},dfs);
+el('feDropShadow',{dx:'2',dy:'4',stdDeviation:'4','flood-color':'#000','flood-opacity':'.6'},sh);
+const RA = 190, RI = 132;
+el('circle',{r:RA+22,fill:'url(#gM)',filter:'url(#sh)'},rad);
+const radG = el('g',{style:'transition:transform 30ms linear'},rad);
+el('circle',{r:RA+14,fill:'url(#gG)'},radG);                       // Gummiband
+el('circle',{r:RA-24,fill:'#262220',stroke:'#0c0a09','stroke-width':2},radG);
+el('circle',{r:RI+14,fill:'url(#gG)'},radG);
+el('circle',{r:RI-22,fill:'#1d1a19'},radG);
+const ringA = el('g',{},radG), ringI = el('g',{},radG);
+for (let k = 0; k < N; k++){
+  const a = k * 360 / N;
+  const ga = el('g',{transform:`rotate(${a})`},ringA), gi = el('g',{transform:`rotate(${a})`},ringI);
+  el('line',{x1:0,y1:RA-24,x2:0,y2:RA+14,stroke:'#3a3532','stroke-width':1,transform:`rotate(${180/N})`},ga);
+  if (BU[k] !== '_') el('text',{x:0,y:RA+6,'text-anchor':'middle','font-size':24,'font-weight':'bold',fill:'#f2ead6','font-family':'Georgia,serif'},ga,BU[k]);
+  else el('rect',{x:-7,y:RA-10,width:14,height:14,fill:'#4a4440'},ga);
+  if (ZI[k] !== '_') el('text',{x:0,y:RI+6,'text-anchor':'middle','font-size':20,'font-weight':'bold',fill:'#d6dcef','font-family':'Georgia,serif'},gi,ZI[k]);
+  else el('rect',{x:-6,y:RI-9,width:12,height:12,fill:'#4a4440'},gi);
+}
+for (let i = 0; i < 5; i++) el('rect',{x:-8,y:-(RI-26),width:16,height:2*(RI-26),rx:5,fill:'#3c3734',transform:`rotate(${i*36})`},radG);
+el('circle',{r:40,fill:'url(#gM)'},rad); el('circle',{r:11,fill:'#3a2a10'},rad);
+// Druckhebel am Druckpunkt (unten) und Markierung der Druckebene
+const hebel = el('g',{},rad);
+el('rect',{x:-36,y:RA+24,width:72,height:14,rx:4,fill:'#5d554c'},hebel);
+el('rect',{x:-7,y:RA+12,width:14,height:16,rx:3,fill:'#9a7a3e'},hebel);
+const ebene = el('text',{x:0,y:-RA-30,'text-anchor':'middle','font-size':13,fill:'#c7b48e','letter-spacing':2},rad,'DRUCKEBENE: BUCHSTABEN');
+
+// ---------- Stromwender mit Stiftbüchse ----------
+const sw = $('wendersvg'), d2 = el('defs',{},sw);
+grad(d2,'radialGradient','gM2',[[0,'#fbe7a6'],[.55,'#d4a84b'],[1,'#7a5418']],{cx:'.4',cy:'.35',r:'.8'});
+el('circle',{r:126,fill:'url(#gM2)'},sw); el('circle',{r:118,fill:'#1f1610'},sw);
+const stifte = [];
+for (let s = 0; s < N; s++){
+  const a0 = (s - 0.45) / N * 2 * Math.PI, a1 = (s + 0.45) / N * 2 * Math.PI;
+  const P = (r, a) => `${(r*Math.sin(a)).toFixed(1)} ${(r*Math.cos(a)).toFixed(1)}`;
+  el('path',{d:`M${P(84,a0)} A84 84 0 0 0 ${P(84,a1)} L${P(104,a1)} A104 104 0 0 1 ${P(104,a0)} Z`,
+    fill: pol(s) > 0 ? '#9c3a2a' : '#2f4f8f', stroke:'#120c08','stroke-width':1},sw);
+  const am = s / N * 2 * Math.PI;
+  el('text',{x:113*Math.sin(am),y:113*Math.cos(am)+3,'text-anchor':'middle','font-size':8.5,fill:'#e6d6ae'},sw, s === BW ? 'Bu' : s === ZW ? 'Zi' : BU[s]);
+  stifte.push(el('circle',{cx:66*Math.sin(am),cy:66*Math.cos(am),r:5,fill:'#5d6676',stroke:'#111'},sw));
+}
+el('text',{x:0,y:-30,'text-anchor':'middle','font-size':10,fill:'#c7b48e'},sw,'+ rot  · − blau');
+const arm = el('g',{},sw);
+el('path',{d:'M -6 0 L -2 100 L 2 100 L 6 0 Z',fill:'#c9d2e6',stroke:'#2a2f3a','stroke-width':1.2},arm);
+el('circle',{r:15,fill:'url(#gM2)',stroke:'#5a3d10','stroke-width':2},sw);
+
+// ---------- Tastatur ----------
+const stufen = $('stufen'), knoepfe = [];
+REIHEN.forEach(reihe => {
+  const st = document.createElement('div'); st.className = 'stufe';
+  reihe.forEach(p => {
+    const k = document.createElement('div');
+    k.className = 'knopf' + (p === BW || p === ZW ? ' weiss' : '');
+    k.innerHTML = p === BW ? '<span class="b">Lett.</span>' : p === ZW ? '<span class="b">Chif.</span>'
+      : `<span class="b">${BU[p]}</span><span class="z">${ZI[p].replace('&','&amp;').replace('"','&quot;')}</span>`;
+    k.addEventListener('pointerdown', ev => { ev.preventDefault(); audioStart(); k.classList.add('druck'); tonTaste(); taste(p); });
+    ['pointerup','pointerleave','pointercancel'].forEach(e => k.addEventListener(e, () => k.classList.remove('druck')));
+    st.appendChild(k); knoepfe[p] = k;
+  });
+  stufen.appendChild(st);
+});
+$('sync').addEventListener('pointerdown', ev => { ev.preventDefault(); audioStart(); $('sync').classList.add('druck'); unterbrechung(); });
+['pointerup','pointerleave','pointercancel'].forEach(e => $('sync').addEventListener(e, () => $('sync').classList.remove('druck')));
+
+// ---------- Klang ----------
+let ac = null, rausch = null;
+function audioStart(){
+  if (ac){ if (ac.state === 'suspended') ac.resume(); return; }
+  try { ac = new (window.AudioContext || window.webkitAudioContext)();
+    rausch = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = rausch.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random()*2 - 1;
+  } catch(e){ ac = null; }
+}
+function hoerbar(){ return cfg.ton && ac && ac.state === 'running'; }
+function burst(dauer, freq, q, l, v){ const t = ac.currentTime + (v || 0); const s = ac.createBufferSource(); s.buffer = rausch;
+  const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+  const g = ac.createGain(); g.gain.setValueAtTime(l, t); g.gain.exponentialRampToValueAtTime(0.001, t + dauer);
+  s.connect(f); f.connect(g); g.connect(ac.destination); s.start(t, Math.random()*0.5); s.stop(t + dauer + 0.02); }
+function tonSchritt(){ if (hoerbar()) burst(0.008, 3200, 4, 0.18); }
+function tonDruck(){ if (!hoerbar()) return; burst(0.035, 650, 2, 0.7); burst(0.02, 2200, 3, 0.3, 0.01); burst(0.05, 280, 2, 0.35, 0.07); }
+function tonTaste(){ if (hoerbar()) burst(0.02, 1300, 3, 0.35); }
+
+// ---------- Zustand ----------
+let pos = BW, modus = 'B', zustand = 'ruhe', linie = 0;
+let warte = [], gehalten = -1, haltSeit = 0, druckBis = 0, naechsterSchritt = 0, unterbrBis = 0;
+let schritte = 0, zwZuletzt = false, druckZeiten = [];
+const spur = [];                      // Oszilloskop: [t, v]
+function setzeLinie(v){ if (v !== linie){ linie = v; spur.push([performance.now(), v]); if (spur.length > 4000) spur.splice(0, 1000); } }
+
+function hinweis(t){ $('statustext').textContent = t; }
+function taste(p){
+  if (cfg.betrieb === 'leitung'){
+    if (!verbunden()){ hinweis('Leitung: zuerst mit dem Kasten verbinden'); return; }
+    senden('TASTE ' + p); warte.push(p); stiftAnzeige(); return;
+  }
+  if (zustand === 'ruhe' && p !== BW && warte.length === 0){
+    if (cfg.autobw) warte.push(BW);
+    else { hinweis('Ruhelage: Übermittlung mit Lett. (Buchstabenweiß) beginnen'); return; }
+  }
+  warte.push(p); stiftAnzeige();
+}
+function unterbrechung(){
+  if (cfg.betrieb === 'leitung'){ if (verbunden()) senden('UNTERBRECHUNG'); return; }
+  warte = []; gehalten = -1; zustand = 'unterbrechung'; unterbrBis = performance.now() + 500; setzeLinie(+1);
+  hinweis('Unterbrechung: positiver Dauerstrom, beide Apparate laufen aus'); stiftAnzeige();
+}
+function loslassen(){ if (gehalten >= 0){ gehalten = -1; haltSeit = 0; stiftAnzeige(); } }
+
+function stiftAnzeige(){
+  const oben = new Set(warte);
+  stifte.forEach((c, s) => { const g = s === gehalten, a = oben.has(s);
+    c.setAttribute('fill', g ? '#5fe36a' : a ? '#ffb347' : '#5d6676'); c.setAttribute('r', g || a ? 7.5 : 5); });
+  knoepfe.forEach((k, s) => { if (!k) return; k.classList.toggle('stift', oben.has(s) && s !== gehalten); k.classList.toggle('gehalten', s === gehalten); });
+}
+
+// ---------- Druck ----------
+const streifen = $('streifen');
+function druck(p){
+  if (p === BW){ if (zwZuletzt){ zwZuletzt = false; streifenZ('‖'); aus('\r'); } else { streifenZ(' '); aus(' '); } modus = 'B'; }
+  else if (p === ZW){ modus = 'Z'; zwZuletzt = true; streifenZ(' '); aus(' '); }
+  else { const c = modus === 'B' ? BU[p] : ZI[p]; zwZuletzt = false; streifenZ(c); aus(ASCII[c] || c); }
+  ebene.textContent = 'DRUCKEBENE: ' + (modus === 'B' ? 'BUCHSTABEN' : 'ZIFFERN');
+  $('modus').textContent = modus === 'B' ? 'Buchst.' : 'Ziffern';
+  tonDruck(); hebelT = performance.now();
+  druckZeiten.push(performance.now()); while (druckZeiten.length && druckZeiten[0] < performance.now() - 60000) druckZeiten.shift();
+  const l = $('lDruck'); l.classList.add('gelb'); setTimeout(() => l.classList.remove('gelb'), 120);
+}
+function streifenZ(c){
+  const s = document.createElement('span'); s.textContent = c;
+  s.style.transform = `translateY(${(Math.random()*2-1).toFixed(1)}px)`; s.style.opacity = (0.78 + Math.random()*0.22).toFixed(2);
+  if (c === '‖') s.style.color = '#a33';
+  streifen.appendChild(s); while (streifen.childNodes.length > 400) streifen.removeChild(streifen.firstChild);
+}
+function aus(c){ if (cfg.betrieb === 'sim' && verbunden()) senden('ZEICHEN ' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2,'0')); }
+
+// ---------- Laufwerk (Simulation) ----------
+function schritt(){ pos = (pos + 1) % N; schritte++; setzeLinie(pol(pos)); tonSchritt(); }
+function naechstesZiel(){
+  if (!warte.length) return -1;
+  if (cfg.puffer === 'fifo') return warte[0];
+  // Original: der erste gehobene Stift in Umlaufrichtung
+  let best = -1, bd = 99; for (const p of warte){ const d = ((p - pos + N - 1) % N) + 1; if (d < bd){ bd = d; best = p; } } return best;
+}
+function takt(t){
+  if (cfg.betrieb === 'sim'){
+    const dtS = 1000 / cfg.srate;
+    switch (zustand){
+      case 'ruhe':
+        setzeLinie(0);
+        if (warte.length && warte[0] === BW){ warte.shift(); zustand = 'druck'; druckBis = t + cfg.druckms; setzeLinie(pol(BW)); hinweis('Anlauf mit Buchstabenweiß'); stiftAnzeige(); }
+        else if (warte.length){ warte.shift(); stiftAnzeige(); }
+        break;
+      case 'druck':
+        if (t >= druckBis){ druck(pos); gehalten = pos; haltSeit = t; zustand = 'halten'; stiftAnzeige(); }
+        break;
+      case 'halten':
+        if (warte.length || gehalten < 0 || t - haltSeit > cfg.halt * 1000){ gehalten = -1; zustand = warte.length ? 'lauf' : 'auslauf'; naechsterSchritt = t; stiftAnzeige(); }
+        break;
+      case 'lauf': case 'auslauf':
+        while (t >= naechsterSchritt){
+          naechsterSchritt += dtS;
+          const ziel = naechstesZiel();
+          if (ziel >= 0) zustand = 'lauf';
+          schritt();
+          if (ziel >= 0 && pos === ziel){ warte.splice(warte.indexOf(ziel), 1); zustand = 'druck'; druckBis = t + cfg.druckms; stiftAnzeige(); break; }
+          if (ziel < 0 && pos === BW){ zustand = 'ruhe'; setzeLinie(0); hinweis('ausgelaufen – Ruhelage Buchstabenweiß'); break; }
+        }
+        break;
+      case 'unterbrechung':
+        if (t >= unterbrBis){ pos = BW; zustand = 'ruhe'; setzeLinie(0); modus = 'B'; $('modus').textContent = 'Buchst.'; ebene.textContent = 'DRUCKEBENE: BUCHSTABEN'; }
+        break;
+    }
+  }
+  zeichne(t);
+  requestAnimationFrame(takt);
+}
+
+// ---------- Anzeige ----------
+let hebelT = 0;
+const ZNAME = { ruhe:'Ruhe', druck:'Druck', halten:'Halten', lauf:'Lauf', auslauf:'Auslauf', unterbrechung:'Unterbr.' };
+function zeichne(t){
+  radG.setAttribute('transform', `rotate(${-pos * 360 / N})`);
+  ringA.setAttribute('opacity', modus === 'B' ? 1 : 0.35); ringI.setAttribute('opacity', modus === 'Z' ? 1 : 0.35);
+  arm.setAttribute('transform', `rotate(${-pos * 360 / N})`);
+  const h = Math.max(0, 1 - (t - hebelT) / 140); hebel.setAttribute('transform', `translate(0 ${-9 * h})`);
+  $('zustand').textContent = ZNAME[zustand] || zustand; $('schritte').textContent = schritte;
+  $('zpm').textContent = druckZeiten.length;
+  $('lLauf').classList.toggle('an', zustand === 'lauf' || zustand === 'auslauf');
+  $('lDruck').classList.toggle('rot', zustand === 'unterbrechung');
+  oszi(t);
+}
+const cv = $('oszi'), cx = cv.getContext('2d');
+function oszi(t){
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w*dpr)){ cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr); }
+  cx.setTransform(dpr,0,0,dpr,0,0); cx.fillStyle = '#071007'; cx.fillRect(0,0,w,h);
+  const spanne = 3000, t0 = t - spanne, Y = v => h/2 - v * (h/2 - 14);
+  cx.strokeStyle = '#0f3a12'; cx.lineWidth = 1;
+  for (let i = 0; i <= 6; i++){ const x = i / 6 * w; cx.beginPath(); cx.moveTo(x,0); cx.lineTo(x,h); cx.stroke(); }
+  [1,0,-1].forEach(v => { cx.beginPath(); cx.moveTo(0,Y(v)); cx.lineTo(w,Y(v)); cx.stroke(); });
+  cx.fillStyle = '#4fae4c'; cx.font = '10px Courier New, monospace';
+  cx.fillText('+12 V', 4, Y(1) - 3); cx.fillText('0', 4, Y(0) - 3); cx.fillText('−12 V', 4, Y(-1) + 11);
+  cx.strokeStyle = '#7dff7a'; cx.lineWidth = 2; cx.shadowColor = '#7dff7a'; cx.shadowBlur = 6;
+  cx.beginPath();
+  let v = 0; for (const [ts, vv] of spur){ if (ts <= t0) v = vv; }
+  cx.moveTo(0, Y(v));
+  for (const [ts, vv] of spur){ if (ts <= t0) continue; const x = (ts - t0) / spanne * w; cx.lineTo(x, Y(v)); cx.lineTo(x, Y(vv)); v = vv; }
+  cx.lineTo(w, Y(v)); cx.stroke(); cx.shadowBlur = 0;
+}
+
+// ---------- Verbindung ----------
+let ws = null, port = null, schreiber = null, leser = null;
+const enc = new TextEncoder();
+function verbunden(){ return (ws && ws.readyState === 1) || !!schreiber; }
+function senden(z){ if (ws && ws.readyState === 1) ws.send(z + '\n'); else if (schreiber) schreiber.write(enc.encode(z + '\n')).catch(() => {}); }
+function lampen(){ $('lLeitung').classList.toggle('an', verbunden()); $('lSim').classList.toggle('gelb', cfg.betrieb === 'sim'); }
+async function verbinden(){
+  await trennen();
+  if (cfg.verbindung === 'wlan'){
+    hinweis('verbinde …');
+    try { ws = new WebSocket(cfg.url); } catch(e){ hinweis('Adresse ungültig'); return; }
+    ws.onopen = () => { hinweis('verbunden · WLAN'); senden('HALLO'); lampen(); };
+    ws.onmessage = e => String(e.data).split(/\r?\n/).forEach(z => z.trim() && zeileEin(z.trim()));
+    ws.onclose = () => { ws = null; hinweis('getrennt'); lampen(); };
+    ws.onerror = () => hinweis('WLAN-Fehler');
+  } else if (cfg.verbindung === 'seriell'){
+    if (!('serial' in navigator)){ hinweis('WebSerial fehlt (Chrome/Edge nötig)'); return; }
+    try { port = await navigator.serial.requestPort(); await port.open({ baudRate:115200 });
+      schreiber = port.writable.getWriter(); hinweis('verbunden · USB'); senden('HALLO'); leseSchleife(); lampen();
+    } catch(e){ hinweis('Seriell: ' + e.message); port = null; schreiber = null; }
+  } else hinweis('nicht verbunden');
+}
+async function leseSchleife(){
+  const dec = new TextDecoder(); let buf = '';
+  try { leser = port.readable.getReader();
+    for (;;){ const { value, done } = await leser.read(); if (done) break;
+      buf += dec.decode(value, { stream:true }); let i;
+      while ((i = buf.indexOf('\n')) >= 0){ const z = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (z) zeileEin(z); } }
+  } catch(e){ hinweis('Seriell getrennt'); }
+  finally { try { leser.releaseLock(); } catch(e){} leser = null; lampen(); }
+}
+async function trennen(){
+  if (ws){ const w = ws; ws = null; try { w.close(); } catch(e){} }
+  if (leser){ try { await leser.cancel(); } catch(e){} }
+  if (schreiber){ try { schreiber.releaseLock(); } catch(e){} schreiber = null; }
+  if (port){ try { await port.close(); } catch(e){} port = null; }
+  lampen();
+}
+function zeileEin(z){
+  const m = z.match(/^(\S+)\s*(.*)$/); if (!m) return;
+  const cmd = m[1].toUpperCase(), arg = m[2];
+  if (cmd === 'INFO'){ hinweis(arg || 'Kasten meldet sich'); return; }
+  if (cmd === 'FEHLER'){ hinweis('Kasten: ' + arg); return; }
+  if (cfg.betrieb !== 'leitung') return;
+  const p = ((parseInt(arg, 10) % N) + N) % N;
+  if (cmd === 'SCHRITT'){ pos = p; schritte++; zustand = 'lauf'; tonSchritt(); }
+  else if (cmd === 'DRUCK'){ pos = p; zustand = 'halten'; druck(p); const k = warte.indexOf(p); if (k >= 0) warte.splice(k, 1); gehalten = p; stiftAnzeige(); }
+  else if (cmd === 'RUHE'){ pos = BW; zustand = 'ruhe'; gehalten = -1; stiftAnzeige(); }
+  else if (cmd === 'LINIE'){ setzeLinie(arg.trim() === '+' ? 1 : arg.trim() === '-' ? -1 : 0); }
+}
+
+// ---------- Notebook-Tastatur ----------
+let tippModus = 'B';
+function tippeText(txt){
+  for (const ch0 of txt){
+    if (ch0 === '\n' || ch0 === '\r'){ taste(ZW); taste(BW); tippModus = 'B'; continue; }
+    if (ch0 === ' '){ taste(tippModus === 'B' ? BW : ZW); continue; }
+    let ch = ch0.toUpperCase(); if (ch === '#') ch = '§';
+    let p = BU.indexOf(ch), m = 'B';
+    if (p < 1 || ch === '_'){ p = ZI.indexOf(ch); m = 'Z'; }
+    if (p < 1 || p === ZW) continue;
+    if (cfg.auto && m !== tippModus){ taste(m === 'B' ? BW : ZW); tippModus = m; }
+    taste(p);
+  }
+}
+document.addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('#setup')) return;
+  audioStart();
+  if (e.key === 'Enter'){ tippeText('\n'); e.preventDefault(); return; }
+  if (e.key === 'Escape'){ loslassen(); e.preventDefault(); return; }
+  if (e.key.length === 1 && !e.ctrlKey && !e.altKey){ if (zustand === 'ruhe') tippModus = 'B'; tippeText(e.key); e.preventDefault(); }
+});
+
+// ---------- Bedienung ----------
+$('bZeile').onclick = () => { audioStart(); taste(ZW); taste(BW); tippModus = 'B'; };
+$('bLos').onclick = () => { audioStart(); loslassen(); };
+$('bDemo').onclick = () => { audioStart(); if (zustand === 'ruhe') tippModus = 'B'; tippeText('LS\n'); };
+$('bAb').onclick = () => { streifen.textContent = ''; };
+$('bSetup').onclick = () => $('setup').classList.add('offen');
+$('setupZu').onclick = () => $('setup').classList.remove('offen');
+function uiSync(){
+  $('betrieb').value = cfg.betrieb; $('verbindung').value = cfg.verbindung; $('url').value = cfg.url;
+  $('srate').value = cfg.srate; $('sratew').textContent = cfg.srate + '/s';
+  $('druckms').value = cfg.druckms; $('druckmsw').textContent = cfg.druckms + ' ms';
+  $('halt').value = cfg.halt; $('haltw').textContent = cfg.halt + ' s';
+  $('puffer').value = cfg.puffer; $('autobw').checked = cfg.autobw; $('auto').checked = cfg.auto; $('ton').checked = cfg.ton;
+  $('zeUrl').style.display = cfg.verbindung === 'wlan' ? '' : 'none';
+  lampen();
+}
+['betrieb','verbindung','url','puffer'].forEach(k => $(k).onchange = e => { cfg[k] = e.target.value.trim(); speichern();
+  if (k === 'betrieb'){ warte = []; gehalten = -1; zustand = 'ruhe'; pos = BW; stiftAnzeige(); } uiSync(); });
+['srate','druckms','halt'].forEach(k => $(k).oninput = e => { cfg[k] = +e.target.value; speichern(); uiSync(); });
+['autobw','auto','ton'].forEach(k => $(k).onchange = e => { cfg[k] = e.target.checked; speichern(); uiSync(); });
+$('verbinden').onclick = () => { audioStart(); verbinden(); };
+
+uiSync(); stiftAnzeige(); requestAnimationFrame(takt);
+if (cfg.verbindung === 'wlan') verbinden();
+</script>
+</body>
+</html>

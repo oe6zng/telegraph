@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Hughes-Typendrucker</title>
+<!--
+  Hughes-Typendrucktelegraph (1855) – Touch-Emulation
+  RCCW · OE6ZNG · Rev A · Einzel-HTML, keine externen Ressourcen
+
+  PRINZIP
+   Typenrad und Schlitten (Stiftverteiler) drehen bei Sender und Empfänger synchron, ca. 120 U/min.
+   Eine gedrückte Taste hebt ihren Stift im Stiftkreis; überstreicht der Schlitten den Stift, geht EIN
+   kurzer Stromstoß auf die Leitung. Der Empfänger druckt das Zeichen, das in diesem Augenblick am
+   Druckpunkt seines Typenrads steht. Die Information liegt also allein im ZEITPUNKT des Impulses
+   (1 aus 28 je Umdrehung). Der Druckvorgang korrigiert zugleich die Phase des Typenrads.
+   Das Typenrad trägt 56 Typen (Buchstaben und Zeichen abwechselnd). Die beiden Weiß-Tasten drucken
+   einen Zwischenraum und stellen das Rad auf Buchstaben bzw. Zeichen um.
+
+  TASTATUR (nach Foto des Museumsgeräts) – Stiftkreis "flachgelegt":
+   Tasten links→rechts:  A Z B Y C X D W E ZW F V G U H T I S J R K Q L P M O N BW
+   Radfolge:             A B C D E F G H I J K L M N BW O P Q R S T U V ZW W X Y Z
+   Zeichenbelegung oben 1…0 . , ; :  – unten nach Foto, am Original zu prüfen.
+   Welche Weiß-Taste Buchstaben- bzw. Zeichen-Weiß ist, ebenfalls am Original prüfen (KONFIG unten).
+
+  ZEILENENDE (Konvention für die tty-Kette, nicht historisch):
+   Zeichen-Weiß unmittelbar gefolgt von Buchstaben-Weiß  →  CR.
+
+  PROTOKOLL zum Kasten (Textzeilen, WebSocket oder WebSerial 115200 Bd)
+   Browser → Kasten:  HALLO · TASTE <sektor 0..27> · ZEICHEN <hh> (nur Simulation, ASCII hex, 0D = CR)
+   Kasten → Browser:  SYNC <U/min> · IMPULS <sektor> (Stromstoß auf der Leitung, auch eigene)
+                      STROM <mA> · INFO <text> · FEHLER <text>
+-->
+<style>
+:root{
+  --holz:#3b2414; --holz2:#5a3820; --dunkel:#170e08; --messing:#d4a84b; --messing-hell:#f3d892; --messing-dunkel:#6e4c16;
+  --elfenbein:#f2ead6; --elfenbein2:#d9ccaa; --ebenholz:#1d1a18; --ebenholz2:#3a3532; --papier:#efe3c2; --tinte:#1c1a22;
+  --text:#eadcbc; --amber:#ffb347; --rot:#d0442f;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:radial-gradient(ellipse at 40% 10%,#2c1c10,var(--dunkel) 70%);color:var(--text);
+  font-family:Georgia,"Times New Roman",serif;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#app{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh}
+#oben{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;padding:10px 12px 6px;min-height:0}
+.feld{background:#0007;border:1px solid #6e4c1688;border-radius:8px;padding:8px 10px;min-height:0}
+.feld h2{margin:0 0 4px;font-size:12px;font-weight:normal;letter-spacing:.18em;text-transform:uppercase;color:var(--messing)}
+#werk{display:flex;flex-direction:column;min-height:0}
+#radsvg{flex:1;min-height:0;width:100%}
+#streifenbox{position:relative;height:64px;margin-top:-4px;overflow:hidden;border-radius:3px;
+  background:linear-gradient(#0000,#0000 10px,var(--papier) 10px,var(--papier) 54px,#0000 54px)}
+#streifen{position:absolute;right:50%;top:10px;height:44px;white-space:pre;font:bold 30px/44px Georgia,"Times New Roman",serif;
+  color:var(--tinte);letter-spacing:.06em;padding-right:4px;transition:transform 90ms ease-out}
+#streifen span{display:inline-block;width:.8em;text-align:center}
+#druckmarke{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--rot);opacity:.7}
+#rechts{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;min-height:0}
+#kopf{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.schild{background:linear-gradient(160deg,var(--messing-hell),var(--messing) 45%,var(--messing-dunkel));color:#2a1a08;
+  border-radius:6px;padding:6px 12px;box-shadow:0 2px 6px #0008,inset 0 1px 0 #fff6}
+.schild b{font-size:19px;letter-spacing:.1em;font-variant:small-caps;display:block}
+.schild small{font-size:11px;letter-spacing:.06em}
+.lampen{display:flex;gap:12px;margin-left:auto}
+.lampe{display:flex;flex-direction:column;align-items:center;font-size:9px;letter-spacing:.1em;gap:3px;color:#c7b48e}
+.lampe i{width:14px;height:8px;border-radius:2px;background:#4a4134;box-shadow:inset 0 1px 2px #0008}
+.lampe.an i{background:#5fe36a;box-shadow:0 0 8px #5fe36a}
+.lampe.gelb i{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+#mitte{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;min-height:0}
+#schlittenbox{display:flex;flex-direction:column}
+#schlittensvg{flex:1;min-height:0;width:100%}
+#infobox{display:flex;flex-direction:column;gap:6px;font-size:14px}
+.zahl{font:bold 26px/1 "Courier New",monospace;color:var(--messing-hell)}
+.zeile{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+#modus{font-variant:small-caps;letter-spacing:.1em}
+#oszi{width:100%;height:110px;display:block;background:#071007;border-radius:4px;box-shadow:inset 0 0 12px #000}
+.kn{font:inherit;font-size:13px;letter-spacing:.04em;padding:7px 10px;border-radius:5px;cursor:pointer;min-height:36px;
+  background:linear-gradient(var(--messing-hell),var(--messing));color:#2a1a08;border:1px solid var(--messing-dunkel)}
+.kn:active{filter:brightness(.85)}
+/* Klaviatur */
+#klavierkasten{padding:12px 16px 14px;background:linear-gradient(#6b4527,#4a2d17 30%,#3a2312);
+  box-shadow:inset 0 3px 0 #8a5c35,0 -4px 12px #0008}
+#klavier{display:flex;gap:3px;height:min(30vh,250px);padding:8px;background:#100a06;border-radius:4px;box-shadow:inset 0 4px 10px #000}
+.t{flex:1;position:relative;border-radius:0 0 5px 5px;cursor:pointer;display:flex;flex-direction:column;align-items:center;
+  justify-content:flex-start;padding-top:min(3vh,22px);gap:4px;min-width:0;transition:transform 50ms}
+.t.w{background:linear-gradient(90deg,var(--elfenbein2),var(--elfenbein) 25%,#fbf6e8 60%,var(--elfenbein2));color:#1a140c;
+  box-shadow:inset 0 -10px 0 #cbbd98,0 4px 0 #7d6f50}
+.t.s{background:linear-gradient(90deg,#0d0b0a,var(--ebenholz2) 40%,var(--ebenholz) 70%,#0a0908);color:var(--elfenbein);
+  box-shadow:inset 0 -10px 0 #000,0 4px 0 #000}
+.t .z{font-size:clamp(11px,1.6vw,22px);opacity:.85}
+.t .b{font-size:clamp(16px,2.6vw,38px);font-weight:bold}
+.t .k{font-size:clamp(8px,.9vw,12px);letter-spacing:.08em;text-align:center;line-height:1.15}
+.t.druck{transform:translateY(5px);box-shadow:none}
+.t.stift::after{content:"";position:absolute;left:50%;bottom:14px;width:12px;height:12px;margin-left:-6px;border-radius:50%;
+  background:var(--amber);box-shadow:0 0 10px var(--amber)}
+#leiste{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+#leiste .rechts{margin-left:auto;display:flex;gap:8px}
+/* Einstellungen */
+#setup{position:fixed;top:0;right:0;bottom:0;width:min(380px,100vw);background:#1e140df4;padding:16px;overflow:auto;z-index:10;
+  transform:translateX(105%);transition:transform .2s;box-shadow:-6px 0 20px #000a;-webkit-user-select:text;user-select:text}
+#setup.offen{transform:none}
+#setup h2{margin:0 0 10px;font-size:15px;letter-spacing:.2em;color:var(--messing)}
+.ze{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
+.ze label{font-size:13px;min-width:140px}
+select,input[type=text]{font:inherit;font-size:14px;background:#120d09;color:var(--text);border:1px solid var(--messing-dunkel);border-radius:4px;padding:6px;min-height:34px}
+input[type=text]{flex:1;min-width:0}
+input[type=range]{flex:1;accent-color:var(--messing)}
+.hinweis{font-size:12px;color:#b9a98f;line-height:1.45}
+@media (max-aspect-ratio:4/3){ #oben{grid-template-columns:1fr} #rechts{display:none} }
+</style>
+</head>
+<body>
+<div id="app">
+  <section id="oben">
+    <div class="feld" id="werk">
+      <h2>Typenrad · Druckpunkt · Papierstreifen</h2>
+      <svg id="radsvg" viewBox="-260 -250 520 470" aria-label="Typenrad"></svg>
+      <div id="streifenbox"><div id="streifen"></div><div id="druckmarke"></div></div>
+    </div>
+    <div id="rechts">
+      <div id="kopf">
+        <div class="schild"><b>Hughes-Typendrucker</b><small>Synchronbetrieb · 1855 · Emulation RCCW OE6ZNG</small></div>
+        <div class="lampen">
+          <div class="lampe" id="lLeitung"><i></i>LEITUNG</div>
+          <div class="lampe" id="lSim"><i></i>SIMULATION</div>
+          <div class="lampe" id="lImpuls"><i></i>IMPULS</div>
+        </div>
+      </div>
+      <div id="mitte">
+        <div class="feld" id="schlittenbox"><h2>Schlitten · Stiftkreis</h2><svg id="schlittensvg" viewBox="-130 -130 260 260" aria-label="Stiftkreis mit Schlitten"></svg></div>
+        <div class="feld" id="infobox">
+          <h2>Regler</h2>
+          <div class="zeile"><span>Drehzahl</span><span class="zahl" id="upm">120</span></div>
+          <div class="zeile"><span>Typenrad steht auf</span><span class="zahl" id="modus">Buchstaben</span></div>
+          <div class="zeile"><span>Zeichen gesendet</span><span class="zahl" id="zaehler">0</span></div>
+          <div class="zeile"><span>je Umdrehung</span><span class="zahl" id="proU">0,0</span></div>
+          <div class="hinweis" id="statustext" style="margin-top:auto">nicht verbunden</div>
+        </div>
+      </div>
+      <div class="feld"><h2>Linienstrom · zwei Umdrehungen</h2><canvas id="oszi"></canvas></div>
+    </div>
+  </section>
+
+  <section id="klavierkasten">
+    <div id="klavier" aria-label="Klaviatur"></div>
+    <div id="leiste">
+      <button class="kn" id="bZeile">ZEILENENDE (Zi-Weiß + Bu-Weiß)</button>
+      <button class="kn" id="bDemo">BEISPIEL: LS ⏎</button>
+      <button class="kn" id="bLoeschen">STREIFEN ABREISSEN</button>
+      <div class="rechts"><button class="kn" id="bSetup">EINSTELLUNGEN</button></div>
+    </div>
+  </section>
+</div>
+
+<aside id="setup">
+  <h2>EINSTELLUNGEN</h2>
+  <div class="ze"><label for="betrieb">Betriebsart</label>
+    <select id="betrieb"><option value="sim">Simulation im Browser</option><option value="leitung">Echte Leitung über Kasten</option></select></div>
+  <div class="ze"><label for="verbindung">Verbindung</label>
+    <select id="verbindung"><option value="keine">keine</option><option value="wlan">WLAN (Perflex-Kasten)</option><option value="seriell">USB seriell (WebSerial)</option></select></div>
+  <div class="ze" id="zeUrl"><label for="url">Kasten</label><input type="text" id="url" spellcheck="false"></div>
+  <div class="ze"><button class="kn" id="verbinden">VERBINDEN</button></div>
+  <hr style="border-color:#4a3b2d">
+  <div class="ze"><label for="rpm">Drehzahl (Simulation)</label><input type="range" id="rpm" min="40" max="150" step="5"><span id="rpmw"></span></div>
+  <div class="ze"><label for="sperr">Sperrsektoren nach Druck</label><input type="range" id="sperr" min="0" max="6" step="1"><span id="sperrw"></span></div>
+  <div class="ze"><label for="puffer">Tastenpuffer</label>
+    <select id="puffer"><option value="fifo">in Tipp-Reihenfolge (Hilfe)</option><option value="original">wie Original: Stift bis zum Überstreichen</option></select></div>
+  <div class="ze"><label for="auto">Weiß automatisch (Notebook-Tastatur)</label><input type="checkbox" id="auto"></div>
+  <div class="ze"><label for="ton">Geräusch</label><input type="checkbox" id="ton"></div>
+  <div class="ze"><button class="kn" id="setupZu">SCHLIESSEN</button></div>
+  <p class="hinweis">Original-Bedienung: Der Telegraphist drückt die Taste, solange der Schlitten noch nicht vorbei ist –
+  mehrere Zeichen pro Umdrehung gelingen nur, wenn sie in Radfolge liegen. Der Tastenpuffer hilft Ungeübten:
+  jedes Zeichen geht beim nächsten Vorbeilauf seines Stifts hinaus, in der getippten Reihenfolge.<br><br>
+  Ziffern und Satzzeichen: zuerst <b>Zi-Weiß</b>, zurück mit <b>Bu-Weiß</b>. Für Linux auf der Gegenseite <code>stty iuclc</code>.</p>
+</aside>
+
+<script>
+'use strict';
+// ---------- Rad und Tastatur (KONFIG) ----------
+const N = 28;
+const BW = 14, ZW = 23;                                   // Buchstaben-Weiß / Zeichen-Weiß – am Original prüfen
+const BU = 'ABCDEFGHIJKLMN_OPQRSTUV_WXYZ'.split('');
+const ZI = ['1','2','3','4','5','6','7','8','9','0','.',',',';',':','_','?','!','&','+','-','×','/','=','_','(',')','"',"'"];
+const ASCII = { '×':'*' };
+const TASTEN = []; for (let i = 0; i < 14; i++){ TASTEN.push(i); TASTEN.push(27 - i); }  // A Z B Y … N BW
+const VERSATZ = 0;                                        // Sektor-Versatz Schlitten → Druckpunkt (am Gerät 0)
+
+// ---------- Einstellungen ----------
+const STD_URL = (location.protocol === 'http:' && location.hostname && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname))
+  ? `ws://${location.hostname}:81/hughes` : 'ws://perflex-telegraph.local:81/hughes';
+const cfg = Object.assign({ betrieb:'sim', verbindung:'keine', url:STD_URL, rpm:120, sperr:2, puffer:'fifo', auto:true, ton:true }, laden());
+function laden(){ try { return JSON.parse(localStorage.getItem('hughes') || '{}'); } catch(e){ return {}; } }
+function speichern(){ try { localStorage.setItem('hughes', JSON.stringify(cfg)); } catch(e){} }
+try { const q = new URLSearchParams(location.search);
+  if (q.get('kasten')) cfg.url = q.get('kasten');
+  if (q.get('verbindung')) cfg.verbindung = q.get('verbindung');
+  if (q.get('betrieb')) cfg.betrieb = q.get('betrieb');
+} catch(e){}
+
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, a, p, txt){ const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; if (p) p.appendChild(e); return e; }
+function grad(defs, type, id, stops, extra){ const g = el(type, Object.assign({id}, extra || {}), defs); stops.forEach(([o,c]) => el('stop',{offset:o,'stop-color':c},g)); }
+
+// ---------- Typenrad ----------
+const rad = $('radsvg');
+const defs = el('defs', {}, rad);
+grad(defs,'radialGradient','gM',[[0,'#fbe7a6'],[.55,'#d4a84b'],[1,'#7a5418']],{cx:'.4',cy:'.35',r:'.8'});
+grad(defs,'radialGradient','gS',[[0,'#9aa3b5'],[.6,'#5d6676'],[1,'#2a2f3a']],{cx:'.4',cy:'.35',r:'.8'});
+grad(defs,'linearGradient','gWalze',[[0,'#2a2622'],[.5,'#5a524a'],[1,'#1c1916']],{x1:'0',x2:'0',y1:'0',y2:'1'});
+const sh = el('filter',{id:'sh',x:'-20%',y:'-20%',width:'140%',height:'140%'},defs);
+el('feDropShadow',{dx:'2',dy:'4',stdDeviation:'4','flood-color':'#000','flood-opacity':'.6'},sh);
+const R = 200;                                             // Druckpunkt unten (y = +R)
+el('rect',{x:-250,y:-240,width:500,height:460,rx:16,fill:'#0000'},rad);
+el('circle',{r:R+28,fill:'url(#gM)',filter:'url(#sh)'},rad);
+el('circle',{r:R+18,fill:'#2a1d10'},rad);
+const radG = el('g',{},rad);
+el('circle',{r:R+12,fill:'url(#gS)'},radG);
+el('circle',{r:R-34,fill:'#1d1f26',stroke:'#0d0e12','stroke-width':2},radG);
+for (let k = 0; k < 2*N; k++){
+  const a = k * 360 / (2*N), sek = k >> 1, istZ = k & 1;
+  const ch = istZ ? ZI[sek] : BU[sek];
+  const g = el('g',{transform:`rotate(${a})`},radG);
+  el('line',{x1:0,y1:R-34,x2:0,y2:R+12,stroke:'#2d323d','stroke-width':1},g).setAttribute('transform',`rotate(${180/(2*N)})`);
+  if (ch !== '_') el('text',{x:0,y:R-4,'text-anchor':'middle','font-size':istZ?20:24,'font-weight':'bold',fill:istZ?'#c9d2e6':'#f4ecd6',
+     'font-family':'Georgia,serif'},g,ch);
+  else el('rect',{x:-6,y:R-20,width:12,height:12,fill:'#3c4250'},g);
+}
+// Speichen und Nabe
+for (let i = 0; i < 6; i++) el('rect',{x:-9,y:-(R-40),width:18,height:2*(R-40),rx:6,fill:'#3a3f4b',transform:`rotate(${i*30})`},radG);
+el('circle',{r:46,fill:'url(#gM)'},rad); el('circle',{r:12,fill:'#3a2a10'},rad);
+// Korrektionsrad-Marke und Druckhebel
+const druckhebel = el('g',{},rad);
+el('rect',{x:-40,y:R+30,width:80,height:16,rx:4,fill:'url(#gWalze)'},druckhebel);
+el('rect',{x:-8,y:R+14,width:16,height:20,rx:3,fill:'#8a6d3a'},druckhebel);
+el('path',{d:`M -14 ${-R-34} L 14 ${-R-34} L 0 ${-R-14} Z`,fill:'#d0442f'},rad);
+el('text',{x:0,y:-R-40,'text-anchor':'middle','font-size':12,fill:'#c7b48e','letter-spacing':2},rad,'KORREKTION');
+
+// ---------- Schlitten / Stiftkreis ----------
+const sch = $('schlittensvg');
+const d2 = el('defs',{},sch);
+grad(d2,'radialGradient','gM2',[[0,'#fbe7a6'],[.55,'#d4a84b'],[1,'#7a5418']],{cx:'.4',cy:'.35',r:'.8'});
+el('circle',{r:124,fill:'url(#gM2)'},sch); el('circle',{r:116,fill:'#24180e'},sch);
+const stifte = [];
+for (let s = 0; s < N; s++){
+  const a = (s / N) * 2 * Math.PI, x = 92 * Math.sin(a), y = 92 * Math.cos(a);
+  const c = el('circle',{cx:x,cy:y,r:7,fill:'#5d6676',stroke:'#111','stroke-width':1.5},sch);
+  const lx = 108 * Math.sin(a), ly = 108 * Math.cos(a) + 4;
+  el('text',{x:lx,y:ly,'text-anchor':'middle','font-size':10,fill:'#d9c79a'},sch, BU[s] === '_' ? (s === BW ? 'Bu' : 'Zi') : BU[s]);
+  stifte.push(c);
+}
+const arm = el('g',{},sch);
+el('path',{d:'M -7 0 L -3 96 L 3 96 L 7 0 Z',fill:'#c9d2e6',stroke:'#2a2f3a','stroke-width':1.5},arm);
+el('circle',{r:16,fill:'url(#gM2)',stroke:'#5a3d10','stroke-width':2},sch);
+
+// ---------- Klaviatur ----------
+const klavier = $('klavier'), tastenEl = [];
+TASTEN.forEach((sek, i) => {
+  const t = document.createElement('div');
+  t.className = 't ' + (i % 2 === 0 ? 'w' : 's');
+  if (sek === BW) t.innerHTML = '<span class="k">BUCH-<br>STABEN<br>WEISS</span>';
+  else if (sek === ZW) t.innerHTML = '<span class="k">ZEICHEN<br>WEISS</span>';
+  else t.innerHTML = `<span class="z">${ZI[sek].replace('&','&amp;').replace('"','&quot;')}</span><span class="b">${BU[sek]}</span>`;
+  t.addEventListener('pointerdown', ev => { ev.preventDefault(); audioStart(); t.classList.add('druck'); tonTaste(); taste(sek); });
+  ['pointerup','pointerleave','pointercancel'].forEach(e => t.addEventListener(e, () => t.classList.remove('druck')));
+  klavier.appendChild(t); tastenEl[sek] = t;
+});
+
+// ---------- Klang ----------
+let ac = null, rausch = null, surren = null;
+function audioStart(){
+  if (ac){ if (ac.state === 'suspended') ac.resume(); return; }
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    rausch = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = rausch.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random()*2 - 1;
+    // leises Laufwerksgeräusch
+    const q = ac.createBufferSource(); q.buffer = rausch; q.loop = true;
+    const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 180; f.Q.value = 1.5;
+    surren = ac.createGain(); surren.gain.value = cfg.ton ? 0.05 : 0;
+    q.connect(f); f.connect(surren); surren.connect(ac.destination); q.start();
+  } catch(e){ ac = null; }
+}
+function hoerbar(){ return cfg.ton && ac && ac.state === 'running'; }
+function burst(dauer, freq, q, l, v){ const t = ac.currentTime + (v || 0); const s = ac.createBufferSource(); s.buffer = rausch;
+  const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+  const g = ac.createGain(); g.gain.setValueAtTime(l, t); g.gain.exponentialRampToValueAtTime(0.001, t + dauer);
+  s.connect(f); f.connect(g); g.connect(ac.destination); s.start(t, Math.random()*0.5); s.stop(t + dauer + 0.02); }
+function tonDruck(){ if (!hoerbar()) return; burst(0.04, 700, 2, 0.7); burst(0.02, 2400, 3, 0.35, 0.01); burst(0.05, 300, 2, 0.4, 0.06); }
+function tonTaste(){ if (!hoerbar()) return; burst(0.02, 1500, 3, 0.35); }
+
+// ---------- Zustand ----------
+let phase = 0;                 // Schlittenstellung in Sektoren (fortlaufend)
+let modus = 'B';               // Typenrad: Buchstaben / Zeichen
+let warte = [];                // Sim: Tasten in Reihenfolge
+let gehoben = new Set();       // Sim "original": gehobene Stifte
+let leitungWartet = [];        // Leitung: gedrückte Tasten
+let sperrBis = -1e9;           // Sektor, ab dem wieder gedruckt werden kann
+let gesendet = 0, umdrehungen = 0, letzteUmdr = 0, gesendetSeit = 0, proUListe = [];
+let zwZuletzt = false;
+let rpmIst = cfg.rpm;
+let impulse = [];              // für das Oszilloskop: Phasen der Stromstöße
+
+function taste(sek){
+  if (cfg.betrieb === 'leitung'){
+    if (!verbunden()){ status('Leitung: zuerst mit dem Kasten verbinden'); return; }
+    senden('TASTE ' + sek); leitungWartet.push(sek);
+  } else if (cfg.puffer === 'original') gehoben.add(sek);
+  else warte.push(sek);
+  stiftAnzeige();
+}
+function stiftAnzeige(){
+  const oben = new Set(cfg.betrieb === 'leitung' ? leitungWartet : (cfg.puffer === 'original' ? [...gehoben] : warte));
+  stifte.forEach((c, s) => { const an = oben.has(s); c.setAttribute('fill', an ? '#ffb347' : '#5d6676'); c.setAttribute('r', an ? 9 : 7); });
+  tastenEl.forEach((t, s) => t && t.classList.toggle('stift', oben.has(s)));
+}
+
+// ---------- Druckwerk ----------
+const streifen = $('streifen');
+function druck(sek){
+  let c;
+  if (sek === BW){ c = ' '; if (zwZuletzt){ zeichenAus('\r'); zwZuletzt = false; streifenZeichen('‖'); } else { zeichenAus(' '); streifenZeichen(' '); } modus = 'B'; }
+  else if (sek === ZW){ modus = 'Z'; zwZuletzt = true; streifenZeichen(' '); zeichenAus(' '); }
+  else { c = modus === 'B' ? BU[sek] : ZI[sek]; zwZuletzt = false; streifenZeichen(c); zeichenAus(ASCII[c] || c); }
+  $('modus').textContent = modus === 'B' ? 'Buchstaben' : 'Zeichen';
+  tonDruck(); druckhebelSchlag();
+  impulse.push(phase); if (impulse.length > 80) impulse.shift();
+  const l = $('lImpuls'); l.classList.add('gelb'); setTimeout(() => l.classList.remove('gelb'), 90);
+  gesendet++; gesendetSeit++; $('zaehler').textContent = gesendet;
+}
+function streifenZeichen(c){
+  const s = document.createElement('span'); s.textContent = c;
+  s.style.transform = `translateY(${(Math.random()*2-1).toFixed(1)}px)`; s.style.opacity = (0.8 + Math.random()*0.2).toFixed(2);
+  if (c === '‖') s.style.color = '#a33';
+  streifen.appendChild(s);
+  while (streifen.childNodes.length > 400) streifen.removeChild(streifen.firstChild);
+}
+let hebelT = 0;
+function druckhebelSchlag(){ hebelT = performance.now(); }
+function zeichenAus(c){
+  if (cfg.betrieb === 'sim' && verbunden()) senden('ZEICHEN ' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2,'0'));
+}
+
+// ---------- Laufwerk ----------
+let tAlt = performance.now();
+function lauf(t){
+  const dt = Math.min(0.1, (t - tAlt) / 1000); tAlt = t;
+  const rpm = cfg.betrieb === 'sim' ? cfg.rpm : rpmIst;
+  const neu = phase + dt * rpm / 60 * N;
+  if (cfg.betrieb === 'sim'){
+    for (let s = Math.floor(phase) + 1; s <= Math.floor(neu); s++){
+      const sek = ((s + VERSATZ) % N + N) % N;
+      if (s < sperrBis) continue;
+      let treffer = false;
+      if (cfg.puffer === 'original'){ if (gehoben.has(sek)){ gehoben.delete(sek); treffer = true; } }
+      else if (warte.length && warte[0] === sek){ warte.shift(); treffer = true; }
+      if (treffer){ phase = s; druck(sek); sperrBis = s + 1 + cfg.sperr; stiftAnzeige(); }
+    }
+  }
+  phase = neu;
+  const u = Math.floor(phase / N);
+  if (u !== letzteUmdr){ umdrehungen++; letzteUmdr = u;
+    proUListe.push(gesendetSeit); if (proUListe.length > 10) proUListe.shift(); gesendetSeit = 0;
+    $('proU').textContent = (proUListe.reduce((a, b) => a + b, 0) / proUListe.length).toFixed(1).replace('.', ','); }
+  zeichne(t, rpm);
+  requestAnimationFrame(lauf);
+}
+
+function zeichne(t, rpm){
+  const winkel = (phase % N) * 360 / N + (modus === 'Z' ? 180 / N : 0);
+  radG.setAttribute('transform', `rotate(${-winkel})`);
+  arm.setAttribute('transform', `rotate(${-(phase % N) * 360 / N})`);
+  const h = Math.max(0, 1 - (t - hebelT) / 120);
+  druckhebel.setAttribute('transform', `translate(0 ${-10 * h})`);
+  $('upm').textContent = Math.round(rpm);
+  oszi(t);
+}
+
+// ---------- Oszilloskop ----------
+const cv = $('oszi'), cx = cv.getContext('2d');
+function oszi(){
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w*dpr)){ cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr); }
+  cx.setTransform(dpr,0,0,dpr,0,0);
+  cx.fillStyle = '#071007'; cx.fillRect(0,0,w,h);
+  const spanne = 2 * N, start = phase - spanne;
+  cx.strokeStyle = '#0f3a12'; cx.lineWidth = 1;
+  for (let s = Math.ceil(start); s <= phase; s++){
+    const x = (s - start) / spanne * w;
+    cx.globalAlpha = (s % N === 0) ? 1 : 0.45; cx.beginPath(); cx.moveTo(x, 0); cx.lineTo(x, h); cx.stroke();
+  }
+  cx.globalAlpha = 1;
+  const y0 = h - 14, y1 = 14, br = Math.max(3, w / spanne * 0.35);
+  cx.strokeStyle = '#7dff7a'; cx.lineWidth = 2; cx.shadowColor = '#7dff7a'; cx.shadowBlur = 6;
+  cx.beginPath(); cx.moveTo(0, y0);
+  impulse.filter(p => p > start).sort((a,b) => a-b).forEach(p => {
+    const x = (p - start) / spanne * w;
+    cx.lineTo(x, y0); cx.lineTo(x + 1, y1); cx.lineTo(x + br, y1); cx.lineTo(x + br + 1, y0);
+  });
+  cx.lineTo(w, y0); cx.stroke(); cx.shadowBlur = 0;
+  cx.fillStyle = '#4fae4c'; cx.font = '11px Courier New, monospace';
+  impulse.filter(p => p > start).forEach(p => {
+    const sek = ((Math.round(p) + VERSATZ) % N + N) % N, x = (p - start) / spanne * w;
+    cx.fillText(BU[sek] === '_' ? (sek === BW ? 'Bu' : 'Zi') : BU[sek], x + br + 3, y1 + 10);
+  });
+}
+
+// ---------- Verbindung ----------
+let ws = null, port = null, schreiber = null, leser = null;
+const enc = new TextEncoder();
+function verbunden(){ return (ws && ws.readyState === 1) || !!schreiber; }
+function senden(z){ if (ws && ws.readyState === 1) ws.send(z + '\n'); else if (schreiber) schreiber.write(enc.encode(z + '\n')).catch(() => {}); }
+function status(t){ $('statustext').textContent = t; lampen(); }
+function lampen(){ $('lLeitung').classList.toggle('an', verbunden()); $('lSim').classList.toggle('gelb', cfg.betrieb === 'sim'); }
+async function verbinden(){
+  await trennen();
+  if (cfg.verbindung === 'wlan'){
+    status('verbinde …');
+    try { ws = new WebSocket(cfg.url); } catch(e){ status('Adresse ungültig'); return; }
+    ws.onopen = () => { status('verbunden · WLAN'); senden('HALLO'); };
+    ws.onmessage = e => String(e.data).split(/\r?\n/).forEach(z => z.trim() && zeileEin(z.trim()));
+    ws.onclose = () => { ws = null; status('getrennt'); };
+    ws.onerror = () => status('WLAN-Fehler');
+  } else if (cfg.verbindung === 'seriell'){
+    if (!('serial' in navigator)){ status('WebSerial fehlt (Chrome/Edge nötig)'); return; }
+    try { port = await navigator.serial.requestPort(); await port.open({ baudRate:115200 });
+      schreiber = port.writable.getWriter(); status('verbunden · USB'); senden('HALLO'); leseSchleife();
+    } catch(e){ status('Seriell: ' + e.message); port = null; schreiber = null; }
+  } else status('nicht verbunden');
+}
+async function leseSchleife(){
+  const dec = new TextDecoder(); let buf = '';
+  try { leser = port.readable.getReader();
+    for (;;){ const { value, done } = await leser.read(); if (done) break;
+      buf += dec.decode(value, { stream:true }); let i;
+      while ((i = buf.indexOf('\n')) >= 0){ const z = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (z) zeileEin(z); } }
+  } catch(e){ status('Seriell getrennt'); }
+  finally { try { leser.releaseLock(); } catch(e){} leser = null; }
+}
+async function trennen(){
+  if (ws){ const w = ws; ws = null; try { w.close(); } catch(e){} }
+  if (leser){ try { await leser.cancel(); } catch(e){} }
+  if (schreiber){ try { schreiber.releaseLock(); } catch(e){} schreiber = null; }
+  if (port){ try { await port.close(); } catch(e){} port = null; }
+  lampen();
+}
+function zeileEin(z){
+  const m = z.match(/^(\S+)\s*(.*)$/); if (!m) return;
+  const cmd = m[1].toUpperCase(), arg = m[2];
+  if (cmd === 'INFO'){ status(arg || 'Kasten meldet sich'); return; }
+  if (cmd === 'FEHLER'){ status('Kasten: ' + arg); return; }
+  if (cfg.betrieb !== 'leitung') return;
+  if (cmd === 'SYNC'){ const v = parseFloat(arg); if (v > 0) rpmIst = v; }
+  else if (cmd === 'IMPULS'){
+    const sek = ((parseInt(arg, 10) % N) + N) % N;
+    // Korrektion: Rad auf den Sektor des Impulses ziehen (wie das Korrektionsrad)
+    const ist = ((Math.floor(phase) + VERSATZ) % N + N) % N;
+    let d = sek - ist; if (d > N/2) d -= N; if (d < -N/2) d += N;
+    phase = Math.floor(phase) + d + 0.5;
+    druck(sek);
+    const k = leitungWartet.indexOf(sek); if (k >= 0) leitungWartet.splice(k, 1);
+    stiftAnzeige();
+  }
+}
+
+// ---------- Notebook-Tastatur ----------
+function sektorFuer(ch){
+  ch = ch.toUpperCase();
+  let s = BU.indexOf(ch); if (s >= 0 && ch !== '_') return { s, m:'B' };
+  if (ch === '*') ch = '×';
+  s = ZI.indexOf(ch); if (s >= 0 && ch !== '_') return { s, m:'Z' };
+  return null;
+}
+let tippModus = 'B';           // Modus, den der Puffer am Ende erreicht
+function tippeText(txt){
+  for (const ch of txt){
+    if (ch === '\n' || ch === '\r'){ taste(ZW); taste(BW); tippModus = 'B'; continue; }
+    if (ch === ' '){ taste(tippModus === 'B' ? BW : ZW); continue; }
+    const r = sektorFuer(ch); if (!r) continue;
+    if (cfg.auto && r.m !== tippModus){ taste(r.m === 'B' ? BW : ZW); tippModus = r.m; }
+    taste(r.s);
+  }
+}
+document.addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('#setup')) return;
+  audioStart();
+  if (e.key === 'Enter'){ tippeText('\n'); e.preventDefault(); return; }
+  if (e.key.length === 1 && !e.ctrlKey && !e.altKey){ tippeText(e.key); e.preventDefault(); }
+});
+
+// ---------- Bedienung ----------
+$('bZeile').onclick = () => { audioStart(); taste(ZW); taste(BW); tippModus = 'B'; };
+$('bDemo').onclick = () => { audioStart(); tippModus = modus; tippeText('LS\n'); };
+$('bLoeschen').onclick = () => { streifen.textContent = ''; };
+$('bSetup').onclick = () => $('setup').classList.add('offen');
+$('setupZu').onclick = () => $('setup').classList.remove('offen');
+function uiSync(){
+  $('betrieb').value = cfg.betrieb; $('verbindung').value = cfg.verbindung; $('url').value = cfg.url;
+  $('rpm').value = cfg.rpm; $('rpmw').textContent = cfg.rpm + ' U/min';
+  $('sperr').value = cfg.sperr; $('sperrw').textContent = cfg.sperr;
+  $('puffer').value = cfg.puffer; $('auto').checked = cfg.auto; $('ton').checked = cfg.ton;
+  $('zeUrl').style.display = cfg.verbindung === 'wlan' ? '' : 'none';
+  if (surren) surren.gain.value = cfg.ton ? 0.05 : 0;
+  lampen();
+}
+['betrieb','verbindung','url','puffer'].forEach(k => $(k).onchange = e => { cfg[k] = e.target.value.trim(); speichern();
+  if (k === 'betrieb' || k === 'puffer'){ warte = []; gehoben.clear(); leitungWartet = []; stiftAnzeige(); } uiSync(); });
+['rpm','sperr'].forEach(k => $(k).oninput = e => { cfg[k] = +e.target.value; speichern(); uiSync(); });
+['auto','ton'].forEach(k => $(k).onchange = e => { cfg[k] = e.target.checked; speichern(); uiSync(); });
+$('verbinden').onclick = () => { audioStart(); verbinden(); };
+
+uiSync(); stiftAnzeige(); requestAnimationFrame(lauf);
+if (cfg.verbindung === 'wlan') verbinden();
+</script>
+</body>
+</html>

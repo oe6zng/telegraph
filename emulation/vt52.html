@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Terminal VT52</title>
+<!--
+  DEC VT52 – Touch-Emulation (Bildschirmterminal, 1975)
+  RCCW · OE6ZNG · Rev A · Einzel-HTML, keine externen Ressourcen
+
+  TERMINAL
+   80 × 24 Zeichen, grüner Phosphor, 7-Bit-ASCII, Escape-Satz des VT52:
+     ESC A/B/C/D Cursor auf/ab/rechts/links · ESC H Home · ESC I umgekehrter Zeilenvorschub
+     ESC J Löschen bis Bildschirmende · ESC K Löschen bis Zeilenende · ESC Y <zeile+32> <spalte+32> Direktadressierung
+     ESC Z Identifikation (antwortet ESC / K) · ESC F/G Grafikzeichensatz ein/aus · ESC = / > Zehnerblock Applikation/Normal
+     ESC < in VT100-Modus (hier: ignoriert, nur gemeldet) · ESC [ / \ Halten ein/aus
+     Steuerzeichen: BS, HT (Tab alle 8), LF (mit Scroll), CR, BEL, (Kein Autowrap – wie beim Original bleibt der Cursor in Spalte 80)
+   Tasten: Cursor senden ESC A/B/C/D · PF1–PF4 senden ESC P/Q/R/S · Zehnerblock im Applikationsmodus ESC ? p…y
+   Alles andere ist der rohe ASCII-Bytestrom (wie an der EIA-Schnittstelle des Originals).
+
+  LEITUNG
+   WebSerial (Baudrate/Format einstellbar; 9600 8N1 für ein Linux-getty) oder WLAN (WebSocket zum Kasten, binär).
+   Ohne Verbindung LOKAL: Getipptes erscheint direkt am Bildschirm; DEMO spielt ein Unix-V7-Login ein.
+-->
+<style>
+:root{ --gehaeuse:#d8d1bf; --gehaeuse2:#b8af99; --schatten:#8d8470; --taste:#efe9dc; --taste2:#cfc6b2; --tasteF:#7a6450; --tasteF2:#5a4838;
+  --schrift:#2b2219; --phosphor:#33ff66; --phosphor-dunkel:#1b8a3a; }
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#1b1712;color:var(--schrift);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;overflow:hidden;
+  touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#app{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh}
+#monitor{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;padding:32px 14px 4px;position:relative;
+  background:linear-gradient(var(--gehaeuse),var(--gehaeuse2));border-bottom:3px solid var(--schatten)}
+#leiste{position:absolute;top:8px;left:14px;right:14px;display:flex;align-items:center;gap:10px}
+#marke{font-weight:bold;letter-spacing:.18em;font-size:14px;color:#4a3f33}
+#marke small{font-weight:normal;letter-spacing:.05em;color:#6d6252;margin-left:6px}
+#statustext{font-size:12px;color:#5a4f40;margin-left:8px}
+.kn{font:inherit;font-size:11px;letter-spacing:.06em;padding:5px 9px;border-radius:4px;cursor:pointer;background:linear-gradient(#8a735d,var(--tasteF2));color:#f3eadb;border:1px solid #2f241b}
+.lampen{display:flex;gap:12px;margin-left:auto}
+.lampe{display:flex;flex-direction:column;align-items:center;font-size:9px;letter-spacing:.08em;color:#5a4f40;gap:3px}
+.lampe i{width:14px;height:8px;border-radius:2px;background:#5b5546;box-shadow:inset 0 1px 2px #0008}
+.lampe.an i{background:#5fe36a;box-shadow:0 0 8px #5fe36a}
+.lampe.gelb i{background:#ffbe3b;box-shadow:0 0 8px #ffbe3b}
+#rahmen{position:relative;background:#2a2622;border-radius:16px;padding:14px;box-shadow:inset 0 0 0 3px #3b3631,0 10px 24px #0008;max-width:100%}
+#schirm{display:block;background:#061008;border-radius:12px}
+#glanz{position:absolute;inset:14px;border-radius:12px;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 45%,#0000 60%,#000c 100%),linear-gradient(115deg,#ffffff10,#fff0 35%),repeating-linear-gradient(0deg,#0000 0,#0000 2px,#00000022 3px)}
+#tastatur{background:linear-gradient(var(--gehaeuse2),#a89e88);padding:8px 14px 10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;--kh:min(5vh,44px);--g:4px}
+.block{display:flex;flex-direction:column;gap:var(--g)}
+.reihe{display:flex;gap:var(--g)}
+.k{flex:var(--w,1) var(--w,1) 0;min-width:0;height:var(--kh);border-radius:5px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:linear-gradient(var(--taste),var(--taste2));border:1px solid #8e8572;box-shadow:0 3px 0 #8e8572,0 4px 4px #0005;color:var(--schrift);line-height:1.05;transition:transform 50ms}
+.k .o{font-size:calc(var(--kh)*.24)}.k .u{font-size:calc(var(--kh)*.32);font-weight:bold}
+.k.f{background:linear-gradient(#8f7862,var(--tasteF));border-color:var(--tasteF2);box-shadow:0 3px 0 var(--tasteF2),0 4px 4px #0005;color:#f4ecdc}
+.k.f .u{font-size:calc(var(--kh)*.2);letter-spacing:.05em;text-align:center}
+.k.druck{transform:translateY(3px);box-shadow:0 0 0 #8e8572}
+.k.aktiv{outline:2px solid #5fe36a}
+#num .reihe .k{width:calc(var(--kh)*1.15);flex:0 0 auto}
+#setup{position:fixed;top:0;right:0;bottom:0;width:min(380px,100vw);background:#211a14f2;color:#efe5d2;padding:16px;overflow:auto;
+  transform:translateX(105%);transition:transform .2s;z-index:10;box-shadow:-6px 0 20px #000a;-webkit-user-select:text;user-select:text}
+#setup.offen{transform:none}
+#setup h2{margin:0 0 10px;font-size:15px;letter-spacing:.2em;color:#e0b971}
+.ze{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
+.ze label{font-size:13px;min-width:140px}
+select,input[type=text]{font:inherit;font-size:14px;background:#120d09;color:#efe5d2;border:1px solid #6d5844;border-radius:4px;padding:6px;min-height:34px}
+input[type=text]{flex:1;min-width:0}
+.hinweis{font-size:12px;color:#b9a98f;line-height:1.45}
+</style>
+</head>
+<body>
+<div id="app">
+  <section id="monitor">
+    <div id="leiste">
+      <span id="marke">VT52 <small>DEC Video Terminal · Emulation RCCW OE6ZNG</small></span>
+      <span id="statustext">LOKAL</span>
+      <button class="kn" id="bDemo">DEMO: UNIX V7 LOGIN</button>
+      <button class="kn" id="bCls">BILDSCHIRM LÖSCHEN</button>
+      <div class="lampen">
+        <div class="lampe" id="lOnline"><i></i>ON LINE</div>
+        <div class="lampe" id="lLokal"><i></i>LOCAL</div>
+        <div class="lampe" id="lKeypad"><i></i>KEYPAD</div>
+        <div class="lampe" id="lHold"><i></i>HOLD</div>
+      </div>
+    </div>
+    <div id="rahmen"><canvas id="schirm"></canvas><div id="glanz"></div></div>
+  </section>
+  <section id="tastatur"><div class="block" id="alpha"></div><div class="block" id="num"></div></section>
+</div>
+
+<aside id="setup">
+  <h2>SET-UP</h2>
+  <div class="ze"><label for="verbindung">Verbindung</label>
+    <select id="verbindung"><option value="keine">keine (lokal)</option><option value="wlan">WLAN (Kasten)</option><option value="seriell">USB seriell (WebSerial)</option></select></div>
+  <div class="ze" id="zeUrl"><label for="url">Kasten</label><input type="text" id="url" spellcheck="false"></div>
+  <div class="ze" id="zeBaud"><label for="baud">Baudrate</label><select id="baud"></select></div>
+  <div class="ze" id="zeFormat"><label for="format">Datenformat</label><select id="format"><option>8N1</option><option>7E1</option><option>7O1</option><option>7N2</option></select></div>
+  <div class="ze"><button class="kn" id="verbinden">VERBINDEN</button><button class="kn" id="trennenB">TRENNEN</button></div>
+  <hr style="border-color:#4a3b2d">
+  <div class="ze"><label for="echo">Lokales Echo</label><input type="checkbox" id="echo"></div>
+  <div class="ze"><label for="crlf">RETURN sendet CR LF</label><input type="checkbox" id="crlf"></div>
+  <div class="ze"><label for="lfnl">Empfang: LF = CR LF</label><input type="checkbox" id="lfnl"></div>
+  <div class="ze"><label for="wrap">Autowrap (nicht original)</label><input type="checkbox" id="wrap"></div>
+  <div class="ze"><label for="tempo">Baudrate am Schirm nachbilden</label><input type="checkbox" id="tempo"></div>
+  <div class="ze"><label for="ton">Tastenklick / Glocke</label><input type="checkbox" id="ton"></div>
+  <div class="ze"><button class="kn" id="setupZu">SCHLIESSEN</button></div>
+  <p class="hinweis">Für ein Linux-getty: 9600 8N1, kein Echo, TERM=vt52. Der Zehnerblock schaltet mit ESC = in den Applikationsmodus (Lampe KEYPAD).
+  Cursortasten senden ESC A–D, PF1–PF4 senden ESC P–S. Notebook-Tastatur funktioniert ebenfalls.</p>
+</aside>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const COLS = 80, ROWS = 24;
+const STD_URL = (location.protocol === 'http:' && location.hostname && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) ? `ws://${location.hostname}:81/vt52` : 'ws://perflex-telegraph.local:81/vt52';
+const cfg = Object.assign({ verbindung:'keine', url:STD_URL, baud:9600, format:'8N1', echo:false, crlf:false, lfnl:false, wrap:false, tempo:true, ton:true }, laden());
+function laden(){ try { return JSON.parse(localStorage.getItem('vt52') || '{}'); } catch(e){ return {}; } }
+function speichern(){ try { localStorage.setItem('vt52', JSON.stringify(cfg)); } catch(e){} }
+try { const q = new URLSearchParams(location.search); if (q.get('kasten')) cfg.url = q.get('kasten'); if (q.get('verbindung')) cfg.verbindung = q.get('verbindung'); } catch(e){}
+
+// ---------- Bildschirm ----------
+let zeilen = [], helligkeit = [];                   // Zeichen und Nachleuchtzeit je Zelle
+function leer(){ zeilen = []; helligkeit = []; for (let r = 0; r < ROWS; r++){ zeilen.push(new Array(COLS).fill(' ')); helligkeit.push(new Float32Array(COLS)); } }
+leer();
+const T = { r:0, c:0, esc:0, y:[], grafik:false, keypad:false, hold:false };
+const GRAFIK = { '^':'█', '_':' ', '`':'█', 'a':'░', 'b':'▒', 'c':'▓', 'd':'▔', 'e':'─', 'f':'°', 'g':'±', 'h':'→', 'i':'…', 'j':'÷', 'k':'↓', 'l':'⎺', 'm':'⎻', 'n':'─', 'o':'⎼', 'p':'⎽', 'q':'₀', 'r':'₁', 's':'₂', 't':'₃', 'u':'₄', 'v':'₅', 'w':'₆', 'x':'₇', 'y':'₈', 'z':'₉', '{':'¶' };
+function setze(ch){ zeilen[T.r][T.c] = ch; helligkeit[T.r][T.c] = 1; if (T.c < COLS - 1) T.c++; else if (cfg.wrap){ T.c = 0; lf(); } }
+function lf(){ if (T.r < ROWS - 1) T.r++; else { zeilen.shift(); helligkeit.shift(); zeilen.push(new Array(COLS).fill(' ')); helligkeit.push(new Float32Array(COLS)); } }
+function rlf(){ if (T.r > 0) T.r--; else { zeilen.pop(); helligkeit.pop(); zeilen.unshift(new Array(COLS).fill(' ')); helligkeit.unshift(new Float32Array(COLS)); } }
+function byte(b){
+  if (T.esc === 1){
+    T.esc = 0;
+    switch (String.fromCharCode(b)){
+      case 'A': if (T.r > 0) T.r--; break;           case 'B': if (T.r < ROWS - 1) T.r++; break;
+      case 'C': if (T.c < COLS - 1) T.c++; break;    case 'D': if (T.c > 0) T.c--; break;
+      case 'H': T.r = 0; T.c = 0; break;             case 'I': rlf(); break;
+      case 'J': for (let c = T.c; c < COLS; c++) zeilen[T.r][c] = ' '; for (let r = T.r + 1; r < ROWS; r++) zeilen[r].fill(' '); break;
+      case 'K': for (let c = T.c; c < COLS; c++) zeilen[T.r][c] = ' '; break;
+      case 'Y': T.esc = 2; T.y = []; break;
+      case 'Z': sendeRoh([0x1b, 0x2f, 0x4b]); break;   // ESC / K : "ich bin ein VT52"
+      case 'F': T.grafik = true; break;              case 'G': T.grafik = false; break;
+      case '=': T.keypad = true; break;              case '>': T.keypad = false; break;
+      case '[': T.hold = true; break;                case '\\': T.hold = false; break;
+      case '<': status('ESC < (VT100-Modus) empfangen – ignoriert'); break;
+    }
+    return;
+  }
+  if (T.esc === 2){ T.y.push(b); if (T.y.length === 2){ const r = T.y[0] - 32, c = T.y[1] - 32; if (r >= 0 && r < ROWS) T.r = r; if (c >= 0 && c < COLS) T.c = c; T.esc = 0; } return; }
+  switch (b){
+    case 0x1b: T.esc = 1; return;
+    case 0x0d: T.c = 0; return;
+    case 0x0a: case 0x0b: case 0x0c: lf(); if (cfg.lfnl) T.c = 0; return;
+    case 0x08: if (T.c > 0) T.c--; return;
+    case 0x09: T.c = Math.min(COLS - 1, (Math.floor(T.c / 8) + 1) * 8); return;
+    case 0x07: glocke(); return;
+  }
+  b &= 0x7f; if (b < 0x20 || b === 0x7f) return;
+  const ch = String.fromCharCode(b);
+  setze(T.grafik && GRAFIK[ch] !== undefined ? GRAFIK[ch] : ch);
+}
+
+// ---------- Darstellung ----------
+const cv = $('schirm'), cx = cv.getContext('2d'); let CW = 10, CH = 20;
+function masse(){
+  const m = $('monitor'); const bw = m.clientWidth - 60, bh = m.clientHeight - 70;
+  CW = Math.max(6, Math.min(bw / COLS, bh / ROWS / 1.9)); CH = CW * 1.9;
+  const dpr = window.devicePixelRatio || 1;
+  cv.style.width = (CW * COLS) + 'px'; cv.style.height = (CH * ROWS) + 'px'; cv.width = CW * COLS * dpr; cv.height = CH * ROWS * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', masse);
+let tAlt = performance.now(), cursorAn = true; setInterval(() => cursorAn = !cursorAn, 530);
+function zeichne(t){
+  const dt = (t - tAlt) / 1000; tAlt = t;
+  cx.fillStyle = '#061008'; cx.fillRect(0, 0, CW * COLS, CH * ROWS);
+  cx.font = `${Math.round(CH * 0.72)}px "DejaVu Sans Mono","Courier New",monospace`; cx.textBaseline = 'middle';
+  for (let r = 0; r < ROWS; r++){ const z = zeilen[r], h = helligkeit[r];
+    for (let c = 0; c < COLS; c++){ if (z[c] === ' ' ) { h[c] = 0; continue; }
+      const g = h[c]; h[c] = Math.max(0, g - dt * 1.5);
+      cx.fillStyle = g > 0.2 ? '#8fffb0' : '#33ff66'; cx.shadowColor = '#33ff66'; cx.shadowBlur = g > 0.2 ? 8 : 3;
+      cx.fillText(z[c], c * CW + 1, r * CH + CH / 2 + 1); } }
+  cx.shadowBlur = 0;
+  if (cursorAn){ cx.fillStyle = '#33ff66'; cx.fillRect(T.c * CW, T.r * CH + CH - 3, CW, 3); }
+  requestAnimationFrame(zeichne);
+}
+
+// ---------- Eingang ----------
+const rx = []; let rxZeit = 0;
+function empfange(bytes){ for (const b of bytes) rx.push(b); }
+(function takt(){
+  const jetzt = performance.now();
+  if (rx.length && !T.hold){
+    if (cfg.tempo){ if (rxZeit < jetzt - 100) rxZeit = jetzt; const cps = (+cfg.baud || 9600) / 10;
+      while (rx.length && rxZeit <= jetzt){ byte(rx.shift()); rxZeit += 1000 / cps; } }
+    else while (rx.length) byte(rx.shift());
+  }
+  $('lKeypad').classList.toggle('an', T.keypad); $('lHold').classList.toggle('gelb', T.hold);
+  requestAnimationFrame(takt);
+})();
+
+// ---------- Leitung ----------
+let ws = null, port = null, schreiber = null, leser = null;
+function verbunden(){ return (ws && ws.readyState === 1) || !!schreiber; }
+function sendeRoh(arr){ const u = Uint8Array.from(arr); if (ws && ws.readyState === 1) ws.send(u); else if (schreiber) schreiber.write(u).catch(() => {}); }
+function tippe(arr){ if (verbunden()){ sendeRoh(arr); if (cfg.echo) empfange(arr); } else empfange(arr); }
+function status(t){ $('statustext').textContent = t; lampen(); }
+function lampen(){ $('lOnline').classList.toggle('an', verbunden()); $('lLokal').classList.toggle('gelb', !verbunden()); }
+async function verbinden(){
+  await trennen();
+  if (cfg.verbindung === 'wlan'){
+    status('verbinde …'); try { ws = new WebSocket(cfg.url); } catch(e){ status('Adresse ungültig'); return; }
+    ws.binaryType = 'arraybuffer'; ws.onopen = () => status('ON LINE · WLAN');
+    ws.onmessage = e => empfange(typeof e.data === 'string' ? new TextEncoder().encode(e.data) : new Uint8Array(e.data));
+    ws.onclose = () => { ws = null; status('getrennt'); }; ws.onerror = () => status('WLAN-Fehler');
+  } else if (cfg.verbindung === 'seriell'){
+    if (!('serial' in navigator)){ status('WebSerial fehlt (Chrome/Edge nötig)'); return; }
+    try { port = await navigator.serial.requestPort(); const f = cfg.format;
+      await port.open({ baudRate:+cfg.baud, dataBits:+f[0], parity:{N:'none',E:'even',O:'odd'}[f[1]], stopBits:+f[2] });
+      schreiber = port.writable.getWriter(); status('ON LINE · USB ' + cfg.baud + ' ' + f); leseSchleife();
+    } catch(e){ status('Seriell: ' + e.message); port = null; schreiber = null; }
+  } else status('LOKAL');
+}
+async function leseSchleife(){ try { leser = port.readable.getReader(); for (;;){ const { value, done } = await leser.read(); if (done) break; if (value) empfange(value); } }
+  catch(e){ status('Seriell getrennt'); } finally { try { leser.releaseLock(); } catch(e){} leser = null; lampen(); } }
+async function trennen(){ if (ws){ const w = ws; ws = null; try { w.close(); } catch(e){} } if (leser){ try { await leser.cancel(); } catch(e){} }
+  if (schreiber){ try { schreiber.releaseLock(); } catch(e){} schreiber = null; } if (port){ try { await port.close(); } catch(e){} port = null; } lampen(); }
+
+// ---------- Klang ----------
+let ac = null; function audioStart(){ if (ac){ if (ac.state === 'suspended') ac.resume(); return; } try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){} }
+function ton(f, d, l, typ){ if (!cfg.ton || !ac || ac.state !== 'running') return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.type = typ || 'square'; o.frequency.value = f;
+  g.gain.setValueAtTime(l, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + 0.01); }
+function klick(){ ton(1800, 0.025, 0.06); } function glocke(){ ton(1000, 0.25, 0.2, 'sine'); }
+
+// ---------- Tastatur ----------
+const Z = (u, o, w) => ({ u, o: o || '', w: w || 1 }); const F = (u, a, w) => ({ u, a, w: w || 1, f:true });
+const REIHEN = [
+  [F('ESC','esc'), Z('1','!'),Z('2','@'),Z('3','#'),Z('4','$'),Z('5','%'),Z('6','^'),Z('7','&'),Z('8','*'),Z('9','('),Z('0',')'),Z('-','_'),Z('=','+'),Z('`','~'), F('BACK<br>SPACE','bs',1.8)],
+  [F('TAB','tab',1.5), ...'qwertyuiop'.split('').map(c => Z(c)), Z('[','{'),Z(']','}'), F('DELETE','del',1.4), F('LINE<br>FEED','lf',1)],
+  [F('CTRL','ctrl',1.75), ...'asdfghjkl'.split('').map(c => Z(c)), Z(';',':'),Z("'",'"'),Z('\\','|'), F('RETURN','cr',2.2)],
+  [F('CAPS','caps',1), F('SHIFT','shift',1.5), ...'zxcvbnm'.split('').map(c => Z(c)), Z(',','<'),Z('.','>'),Z('/','?'), F('SHIFT','shift',2), F('BREAK','brk',1.3)],
+  [F('SET-UP','setup',2.2), { u:'', a:'sp', w:9 }, F('SCROLL','scroll',1.5)]
+];
+const NUM = [[F('PF1','pf1'),F('PF2','pf2'),F('PF3','pf3'),F('PF4','pf4')],[Z('7'),Z('8'),Z('9'),F('↑','up')],[Z('4'),Z('5'),Z('6'),F('↓','down')],[Z('1'),Z('2'),Z('3'),F('←','left')],[Z('0','',2),Z('.'),F('→','right')],[F('ENTER','enter',4)]];
+const mod = { shift:false, ctrl:false, caps:false }, modK = { shift:[], ctrl:[], caps:[] };
+const esc = s => s.replace('&','&amp;').replace('<','&lt;').replace('>','&gt;');
+function baue(ziel, reihen, num){
+  for (const r of reihen){ const d = document.createElement('div'); d.className = 'reihe';
+    for (const t of r){ const k = document.createElement('div'); k.className = 'k' + (t.f ? ' f' : ''); k.style.setProperty('--w', t.w);
+      if (t.a === 'sp') k.innerHTML = ''; else if (t.f) k.innerHTML = `<span class="u">${t.u}</span>`;
+      else if (/[a-z]/.test(t.u) && !num) k.innerHTML = `<span class="u">${t.u.toUpperCase()}</span>`; else k.innerHTML = `<span class="o">${esc(t.o)}</span><span class="u">${esc(t.u)}</span>`;
+      k.addEventListener('pointerdown', ev => { ev.preventDefault(); audioStart(); k.classList.add('druck'); klick(); drueck(t, num); });
+      ['pointerup','pointerleave','pointercancel'].forEach(e => k.addEventListener(e, () => k.classList.remove('druck')));
+      if (modK[t.a]) modK[t.a].push(k); d.appendChild(k); } ziel.appendChild(d); }
+}
+baue($('alpha'), REIHEN, false); baue($('num'), NUM, true);
+function modAnzeige(){ for (const m in modK) modK[m].forEach(k => k.classList.toggle('aktiv', mod[m])); }
+const KEYPAD = { '0':'p','1':'q','2':'r','3':'s','4':'t','5':'u','6':'v','7':'w','8':'x','9':'y','.':'n' };
+function drueck(t, num){
+  if (!t.a){
+    if (num && T.keypad){ tippe([0x1b, 0x3f, KEYPAD[t.u].charCodeAt(0)]); return; }
+    let c = mod.shift ? (t.o || t.u.toUpperCase()) : t.u; if (mod.caps && /[a-z]/.test(t.u)) c = mod.shift ? t.u : t.u.toUpperCase();
+    let code = c.charCodeAt(0); if (mod.ctrl) code &= 0x1f; mod.shift = mod.ctrl = false; modAnzeige(); tippe([code]); return;
+  }
+  const E = 0x1b;
+  switch (t.a){
+    case 'shift': mod.shift = !mod.shift; break; case 'ctrl': mod.ctrl = !mod.ctrl; break; case 'caps': mod.caps = !mod.caps; break;
+    case 'sp': tippe([mod.ctrl ? 0 : 0x20]); mod.shift = mod.ctrl = false; break;
+    case 'esc': tippe([E]); break; case 'tab': tippe([9]); break; case 'bs': tippe([8]); break; case 'del': tippe([0x7f]); break; case 'lf': tippe([10]); break;
+    case 'cr': case 'enter': tippe(t.a === 'enter' && T.keypad ? [E, 0x3f, 0x4d] : (cfg.crlf ? [13, 10] : [13])); break;
+    case 'up': tippe([E, 0x41]); break; case 'down': tippe([E, 0x42]); break; case 'right': tippe([E, 0x43]); break; case 'left': tippe([E, 0x44]); break;
+    case 'pf1': tippe([E, 0x50]); break; case 'pf2': tippe([E, 0x51]); break; case 'pf3': tippe([E, 0x52]); break; case 'pf4': tippe([E, 0x53]); break;
+    case 'scroll': T.hold = !T.hold; break;
+    case 'brk': if (port && port.setSignals){ port.setSignals({ break:true }).then(() => setTimeout(() => port && port.setSignals({ break:false }).catch(() => {}), 250)).catch(() => {}); } break;
+    case 'setup': $('setup').classList.toggle('offen'); break;
+  }
+  modAnzeige();
+}
+document.addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('#setup')) return; audioStart();
+  const E = 0x1b; let b = null;
+  const map = { Enter: cfg.crlf ? [13,10] : [13], Backspace:[0x7f], Tab:[9], Escape:[E], ArrowUp:[E,0x41], ArrowDown:[E,0x42], ArrowRight:[E,0x43], ArrowLeft:[E,0x44], F1:[E,0x50], F2:[E,0x51], F3:[E,0x52], F4:[E,0x53] };
+  if (map[e.key]) b = map[e.key];
+  else if (e.key.length === 1){ let code = e.key.charCodeAt(0); if (e.ctrlKey && !e.altKey){ if (/[a-z@\[\]\\^_ ]/i.test(e.key)) code = e.key.toUpperCase().charCodeAt(0) & 0x1f; else return; } if (code < 128) b = [code]; }
+  if (b){ e.preventDefault(); klick(); tippe(b); }
+});
+
+// ---------- Bedienung ----------
+$('bCls').onclick = () => { leer(); T.r = T.c = 0; };
+$('bDemo').onclick = () => { audioStart(); leer(); T.r = T.c = 0;
+  const d = ['', 'PDP-11/45 - UNIX V7 - telegraph', '', 'login: hipp', 'Password:', '', 'You have mail.', '$ ls -l', 'total 9',
+    '-rw-r--r--  1 hipp     1847 Oct 13 11:58 siemens-halske-1847', '-rw-r--r--  1 hipp     1855 Oct 13 11:58 hughes-typendrucker', '-rw-r--r--  1 hipp     1895 Oct 13 11:59 hoffmann-ferndrucker',
+    '-rw-r--r--  1 hipp     1931 Oct 13 11:59 lorenz-lo15', '-rw-r--r--  1 hipp     1975 Oct 13 12:00 dec-vt52', '-rw-r--r--  1 hipp     1982 Oct 13 12:00 dec-la100', '-rw-r--r--  1 hipp     1984 Oct 13 12:01 mupid-btx',
+    'drwxr-xr-x  2 hipp       64 Oct 13 12:01 telegramme', '$ who', 'hipp     tty01   Oct 13 12:02', '$ \x07'].join('\r\n');
+  empfange(new TextEncoder().encode(d)); };
+[110,300,1200,2400,4800,9600,19200].forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = b + ' Bd'; $('baud').appendChild(o); });
+function setupSync(){ $('verbindung').value = cfg.verbindung; $('url').value = cfg.url; $('baud').value = cfg.baud; $('format').value = cfg.format;
+  ['echo','crlf','lfnl','wrap','tempo','ton'].forEach(k => $(k).checked = cfg[k]);
+  $('zeUrl').style.display = cfg.verbindung === 'wlan' ? '' : 'none'; $('zeBaud').style.display = $('zeFormat').style.display = cfg.verbindung === 'seriell' ? '' : 'none'; }
+['verbindung','url','baud','format'].forEach(k => $(k).onchange = e => { cfg[k] = k === 'baud' ? +e.target.value : e.target.value.trim(); speichern(); setupSync(); });
+['echo','crlf','lfnl','wrap','tempo','ton'].forEach(k => $(k).onchange = e => { cfg[k] = e.target.checked; speichern(); });
+$('verbinden').onclick = () => { audioStart(); verbinden(); }; $('trennenB').onclick = () => trennen().then(() => status('LOKAL')); $('setupZu').onclick = () => $('setup').classList.remove('offen');
+setupSync(); masse(); lampen(); requestAnimationFrame(zeichne);
+if (cfg.verbindung === 'wlan') verbinden();
+</script>
+</body>
+</html>

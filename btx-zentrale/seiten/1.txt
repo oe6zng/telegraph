@@ -1,0 +1,23 @@
+titel: Der MUPID
+hintergrund: schwarz
+naechste: 2
+wahl: 0=0
+
+{gelb}{dh}  MUPID
+
+{weiss}  Mehrzweck Universell Programmierbarer
+{weiss}  Intelligenter Decoder
+
+{cyan}  Entwickelt an der TU Graz (IIG),
+{cyan}  Anfang der 1980er Jahre, fuer das
+{cyan}  Bildschirmtext-System der Post.
+
+{weiss}  Z80A, 4 MHz, 128 kB RAM
+{weiss}  CEPT-Decoder mit Farbgrafik
+{weiss}  Telesoftware: Programme aus der
+{weiss}  Zentrale in den Decoder laden
+
+{gruen}  Diese Seite kommt ueber V.24 mit
+{gruen}  1200 Bd aus der Zentrale – wie 1984.
+
+{gelb}  # weiter   *0# Startseite

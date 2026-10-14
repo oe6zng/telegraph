@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Btx-Terminal</title>
+<!--
+  Bildschirmtext-Terminal (MUPID-artig) – Touch-Emulation mit CEPT-Decoder
+  RCCW · OE6ZNG · Rev A · Einzel-HTML, keine externen Ressourcen
+
+  DECODER (CEPT T/CD 06-01, Profil 1, Teilmenge)
+   40 × 24 Zeichen, 8 Farben, serielle und parallele Attribute (ESC 22 40/41), Vorder-/Hintergrund ESC 4x/5x,
+   Blinken, Doppelhöhe/-breite, Mosaik über SO/SI (G1), Umlaute über SS2 (G2 diakritisch), APA 1F y x,
+   Bildschirm-/Zeilenfarbe ESC 23 20/21 5x, Dienstzeile 1F 2F 4x … 1F 2F 4F, Cursor DC1/DC4.
+   Nicht umgesetzt: DRCS, Farbpaletten (CLUT-Definition), Rahmen/Fenster, Telesoftware.
+
+  LEITUNG
+   Roher CEPT-Bytestrom in beide Richtungen, wie an der V.24 des MUPID (1200 8N1).
+   WebSerial: direkt an die Zentrale (USB-Seriell-Adapter) · WLAN: WebSocket zum Kasten (binäre Frames).
+   Ohne Verbindung: eingebaute Demo-Seiten der Zentrale (offline, Seitenwahl funktioniert lokal).
+   Tasten: * = 0x13, # = 0x1C (umschaltbar auf ASCII), Ziffern/Buchstaben ASCII, Löschen = 0x08.
+-->
+<style>
+:root{
+  --gehaeuse:#d9d2c0; --gehaeuse2:#b9b09a; --schatten:#8d8470; --taste:#efe9dc; --taste2:#cfc6b2; --tasteF:#8f8678;
+  --schrift:#2a2520; --amber:#ffb347;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#1b1712;color:var(--schrift);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;
+  overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#app{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh}
+#monitor{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;padding:10px 14px 4px;
+  background:linear-gradient(var(--gehaeuse),var(--gehaeuse2));border-bottom:3px solid var(--schatten);position:relative}
+#leiste{position:absolute;top:8px;left:14px;right:14px;display:flex;align-items:center;gap:10px}
+#marke{font-weight:bold;letter-spacing:.18em;font-size:14px;color:#4a3f33}
+#marke small{font-weight:normal;letter-spacing:.05em;color:#6d6252;margin-left:6px}
+.lampen{display:flex;gap:12px;margin-left:auto}
+.lampe{display:flex;flex-direction:column;align-items:center;font-size:9px;letter-spacing:.08em;color:#5a4f40;gap:3px}
+.lampe i{width:14px;height:8px;border-radius:2px;background:#5b5546;box-shadow:inset 0 1px 2px #0008}
+.lampe.an i{background:#5fe36a;box-shadow:0 0 8px #5fe36a}
+.lampe.gelb i{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+#rahmen{margin-top:26px;position:relative;background:#2a2622;border-radius:14px;padding:12px;box-shadow:inset 0 0 0 3px #3b3631,0 10px 24px #0008;
+  max-width:100%;max-height:100%}
+#schirm{display:block;background:#000;border-radius:10px;image-rendering:auto}
+#glanz{position:absolute;inset:12px;border-radius:10px;pointer-events:none;
+  background:linear-gradient(115deg,#ffffff14,#fff0 35%),repeating-linear-gradient(0deg,#0000 0,#0000 2px,#00000018 3px)}
+#tastatur{background:linear-gradient(var(--gehaeuse2),#a89e88);padding:8px 14px 10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;--kh:min(6vh,52px);--g:5px}
+.block{display:flex;flex-direction:column;gap:var(--g)}
+.reihe{display:flex;gap:var(--g)}
+.k{flex:var(--w,1) var(--w,1) 0;min-width:0;height:var(--kh);border-radius:5px;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(var(--taste),var(--taste2));border:1px solid #8e8572;box-shadow:0 3px 0 #8e8572,0 4px 4px #0005;
+  font-size:calc(var(--kh)*.36);font-weight:bold;color:var(--schrift);transition:transform 50ms}
+.k.f{background:linear-gradient(#a59b8c,var(--tasteF));color:#f4ecdc;font-size:calc(var(--kh)*.24);letter-spacing:.05em;text-align:center}
+.k.stern,.k.raute{background:linear-gradient(#f7d58a,#d9a640);color:#3a2a08;font-size:calc(var(--kh)*.5)}
+.k.druck{transform:translateY(3px);box-shadow:0 0 0 #8e8572}
+#num .reihe .k{width:calc(var(--kh)*1.2);flex:0 0 auto}
+#setup{position:fixed;top:0;right:0;bottom:0;width:min(380px,100vw);background:#211a14f2;color:#efe5d2;padding:16px;overflow:auto;
+  transform:translateX(105%);transition:transform .2s;z-index:10;box-shadow:-6px 0 20px #000a;-webkit-user-select:text;user-select:text}
+#setup.offen{transform:none}
+#setup h2{margin:0 0 10px;font-size:15px;letter-spacing:.2em;color:#e0b971}
+.ze{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
+.ze label{font-size:13px;min-width:140px}
+select,input[type=text]{font:inherit;font-size:14px;background:#120d09;color:#efe5d2;border:1px solid #6d5844;border-radius:4px;padding:6px;min-height:34px}
+input[type=text]{flex:1;min-width:0}
+.kn{font:inherit;font-size:12px;letter-spacing:.06em;padding:6px 10px;border-radius:4px;cursor:pointer;background:linear-gradient(#8a735d,#5a4838);color:#f3eadb;border:1px solid #2f241b}
+.hinweis{font-size:12px;color:#b9a98f;line-height:1.45}
+#statustext{font-size:12px;color:#5a4f40;margin-left:8px}
+</style>
+</head>
+<body>
+<div id="app">
+  <section id="monitor">
+    <div id="leiste">
+      <span id="marke">BILDSCHIRMTEXT <small>MUPID-Terminal · Emulation RCCW OE6ZNG</small></span>
+      <span id="statustext">offline · Demo-Seiten</span>
+      <div class="lampen">
+        <div class="lampe" id="lOnline"><i></i>ON LINE</div>
+        <div class="lampe" id="lDemo"><i></i>DEMO</div>
+        <div class="lampe" id="lRx"><i></i>DATEN</div>
+      </div>
+    </div>
+    <div id="rahmen"><canvas id="schirm"></canvas><div id="glanz"></div></div>
+  </section>
+  <section id="tastatur">
+    <div class="block" id="alpha"></div>
+    <div class="block" id="num"></div>
+  </section>
+</div>
+
+<aside id="setup">
+  <h2>EINSTELLUNGEN</h2>
+  <div class="ze"><label for="verbindung">Verbindung</label>
+    <select id="verbindung"><option value="keine">keine (Demo-Seiten)</option><option value="wlan">WLAN (Kasten, WebSocket)</option><option value="seriell">USB seriell (WebSerial, 1200 8N1)</option></select></div>
+  <div class="ze" id="zeUrl"><label for="url">Kasten / Zentrale</label><input type="text" id="url" spellcheck="false"></div>
+  <div class="ze" id="zeBaud"><label for="baud">Baudrate</label><select id="baud"><option>1200</option><option>2400</option><option>9600</option></select></div>
+  <div class="ze"><button class="kn" id="verbinden">VERBINDEN</button><button class="kn" id="trennenB">TRENNEN</button></div>
+  <hr style="border-color:#4a3b2d">
+  <div class="ze"><label for="tempo">1200 Bd nachbilden (WLAN/Demo)</label><input type="checkbox" id="tempo"></div>
+  <div class="ze"><label for="btxcodes">* und # als 0x13 / 0x1C</label><input type="checkbox" id="btxcodes"></div>
+  <div class="ze"><label for="echo">Lokales Echo</label><input type="checkbox" id="echo"></div>
+  <div class="ze"><label for="ton">Tastenklick</label><input type="checkbox" id="ton"></div>
+  <div class="ze"><button class="kn" id="setupZu">SCHLIESSEN</button></div>
+  <p class="hinweis">Decoder nach CEPT Profil 1 (Teilmenge): Farben, Mosaik, Doppelhöhe, Umlaute über G2, Dienstzeile.
+  Noch nicht: DRCS, CLUT-Definition, Telesoftware. Notebook-Tastatur funktioniert, * und # ebenso.</p>
+</aside>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const DEMO = {"0": {"cept": "FAwbIkEbIyBUHh9BQRtMG0kbRxtDG00gIEJJTERTQ0hJUk1URVhUH0JBG0wbSRtHH0NBG0wbSRtHG0cgIEJ0eC1aZW50cmFsZSBkZXMgUkNDVyAgLSAgT0U2Wk5HH0RBG0wbSRtHG0YgIFJhc3BiZXJyeSBQaSA1IC0gQ0VQVCAtIDEyMDAgQmQfRUEbTBtJG0cfRkEbTBtJG0cbRyAgQW5nZXNjaGxvc3NlbjogTVVQSUQgQzJBMiAoVFUgR3JheikfR0EbTBtJG0cfSEEbTBtJG0cbQyAgMSAbRyBEZXIgTVVQSUQfSUEbTBtJG0cbQyAgMiAbRyBEaWUgVGVsZWdyYXBoZW4tR2VnZW5zdGVsbGUfSkEbTBtJG0cbQyAgMyAbRyAxOTg0OiBEZXIgQnR4LUhhY2sgZGVzIENDQx9LQRtMG0kbRxtDICA1IBtHIFZlcnplaWNobmlzIGRlciBVbml4LU1hc2NoaW5lICgqbHMjH0xBG0wbSRtHG0MgIDcgG0cgVWhyemVpdCAoKnVociMpH01BG0wbSRtHG0MgIDggG0cgVW5peC1Lb21tYW5kbyBhbHMgU2VpdGUfTkEbTBtJG0cfT0EbTBtJG0cbRiAgU2VpdGVud2FobDogKlNlaXRlIyAgIHdlaXRlcjogIx9QQRtMG0kbRxtGICBaaWZmZXIgYWxsZWluID0gS3VyendhaGwfUUEbTBtJG0cfL0BYG0MwICAgICAgICAgICAgICAgMCwwMCBTICAgICAgICAgICAgICAgICAgHy9P", "naechste": "1", "wahl": {"1": "1", "2": "2", "3": "3", "5": "55", "7": "77", "8": "88"}, "titel": "Startseite"}, "1": {"cept": "FAwbIkEbIyBQHh9BQRtMG0kbRxtDG00gIE1VUElEH0JBG0wbSRtHH0NBG0wbSRtHG0cgIE1laHJ6d2VjayBVbml2ZXJzZWxsIFByb2dyYW1taWVyYmFyZXIfREEbTBtJG0cbRyAgSW50ZWxsaWdlbnRlciBEZWNvZGVyH0VBG0wbSRtHH0ZBG0wbSRtHG0YgIEVudHdpY2tlbHQgYW4gZGVyIFRVIEdyYXogKElJRyksH0dBG0wbSRtHG0YgIEFuZmFuZyBkZXIgMTk4MGVyIEphaHJlLCBmdWVyIGRhcx9IQRtMG0kbRxtGICBCaWxkc2NoaXJtdGV4dC1TeXN0ZW0gZGVyIFBvc3QuH0lBG0wbSRtHH0pBG0wbSRtHG0cgIFo4MEEsIDQgTUh6LCAxMjgga0IgUkFNH0tBG0wbSRtHG0cgIENFUFQtRGVjb2RlciBtaXQgRmFyYmdyYWZpax9MQRtMG0kbRxtHICBUZWxlc29mdHdhcmU6IFByb2dyYW1tZSBhdXMgZGVyH01BG0wbSRtHG0cgIFplbnRyYWxlIGluIGRlbiBEZWNvZGVyIGxhZGVuH05BG0wbSRtHH09BG0wbSRtHG0IgIERpZXNlIFNlaXRlIGtvbW10IHVlYmVyIFYuMjQgbWl0H1BBG0wbSRtHG0IgIDEyMDAgQmQgYXVzIGRlciBaZW50cmFsZSAtIHdpZSAxOTg0Lh9RQRtMG0kbRx9SQRtMG0kbRxtDICAjIHdlaXRlciAgICowIyBTdGFydHNlaXRlH1NBG0wbSRtHHy9AWBtDMSAgICAgICAgICAgICAgIDAsMDAgUyAgICAgICAgICAgICAgICAgIB8vTw==", "naechste": "2", "wahl": {"0": "0"}, "titel": "Der MUPID"}, "2": {"cept": "FAwbIkEbIyBQHh9BQRtMG0kbRxtDG00gIFRFTEVHUkFQSEVOLUdFR0VOU1RFTExFH0JBG0wbSRtHH0NBG0wbSRtHG0cgIEVpbiBLYXN0ZW4sIHNpZWJlbiBFcG9jaGVuOh9EQRtMG0kbRx9FQRtMG0kbRxtGICAxODQ3IBtHIFplaWdlcnRlbGVncmFwaCAoSGlwcCkfRkEbTBtJG0cbRiAgMTg1NSAbRyBIdWdoZXMtVHlwZW5kcnVja2VyH0dBG0wbSRtHG0YgIDE4OTUgG0cgRmVybmRydWNrZXIgUGF0ZW50IEhvZmZtYW5uH0hBG0wbSRtHG0YgIDE5MzAgG0cgTG9yZW56LUZlcm5zY2hyZWliZXIsIElUQTIfSUEbTBtJG0cbRiAgMTk3NSAbRyBERUMgVlQ1Mh9KQRtMG0kbRxtGICAxOTgyIBtHIERFQyBMQTEwMB9LQRtMG0kbRxtGICAxOTg0IBtHIE1VUElEIGFuIEJpbGRzY2hpcm10ZXh0H0xBG0wbSRtHH01BG0wbSRtHG0IgIFdhcyBpbiBTdHVlY2t6YWhsIGdlZmVydGlndCB3dXJkZSwfTkEbTBtJG0cbQiAgYmlsZGV0IGRpZSBTb2Z0d2FyZSBuYWNoLiBXYXMgdWViZXIfT0EbTBtJG0cbQiAgZGllIExlaXR1bmcgZ2VodCwgaXN0IGVjaHQuH1BBG0wbSRtHH1FBG0wbSRtHG0MgICMgd2VpdGVyICAgKjAjIFN0YXJ0c2VpdGUfUkEbTBtJG0cfL0BYG0MyICAgICAgICAgICAgICAgMCwwMCBTICAgICAgICAgICAgICAgICAgHy9P", "naechste": "3", "wahl": {"0": "0"}, "titel": "Gegenstelle"}, "3": {"cept": "FAwbIkEbIyBQHh9BQRtMG0kbRxtDG00gIDE5ODQ6IERFUiBCVFgtSEFDSx9CQRtMG0kbRx9DQRtMG0kbRxtHICBJbSBOb3ZlbWJlciAxOTg0IGxhc2VuIFdhdSBIb2xsYW5kH0RBG0wbSRtHG0cgIHVuZCBTdGVmZmVuIFdlcm5lcnkgdm9tIENoYW9zH0VBG0wbSRtHG0cgIENvbXB1dGVyIENsdWIgdWViZXIgZWluZW4gRmVobGVyIGltH0ZBG0wbSRtHG0cgIEJ0eC1TeXN0ZW0gZGllIEtlbm51bmcgZGVyIEhhbWJ1cmdlch9HQRtMG0kbRxtHICBTcGFya2Fzc2UgbWl0Lh9IQRtMG0kbRx9JQRtMG0kbRxtGICBEYW1pdCByaWVmZW4gc2llIHVlYmVyIE5hY2h0IGVpbmUfSkEbTBtJG0cbRiAgZWlnZW5lIGdlYnVlaHJlbnBmbGljaHRpZ2UgQ0NDLVNlaXRlH0tBG0wbSRtHG0YgIGltbWVyIHdpZWRlciBhdWYgLSB6dSA5LDk3IERNIGplH0xBG0wbSRtHG0YgIEFicnVmLiBFcmdlYm5pczogcnVuZCAxMzUuMDAwIERNLh9NQRtMG0kbRx9OQRtMG0kbRxtCICBBbSBuYWVjaHN0ZW4gVGFnIGdhYmVuIHNpZSBkYXMgR2VsZB9PQRtMG0kbRxtCICBvZWZmZW50bGljaCB6dXJ1ZWNrLiBEZXIgSGFjayBtYWNodGUfUEEbTBtJG0cbQiAgZGVuIENDQyBiZWthbm50IC0gdW5kIHplaWd0ZSwgZGFzcx9RQRtMG0kbRxtCICAic2ljaGVyIiBhdWYgZGVtIFBhcGllciBuaWNodCByZWljaHQuH1JBG0wbSRtHH1NBG0wbSRtHG0MgICowIyBTdGFydHNlaXRlH1RBG0wbSRtHHy9AWBtDMyAgICAgICAgICAgICAgIDAsMDAgUyAgICAgICAgICAgICAgICAgIB8vTw==", "naechste": "0", "wahl": {"0": "0"}, "titel": "Btx-Hack 1984"}, "9": {"cept": "FAwbIkEbIyBQHh9BQRtMG0kbRxtDG00gIE1PU0FJSy1URVNUH0JBG0wbSRtHH0NBG0wbSRtHG0EOICAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/Dx9EQRtMG0kbRxtCDiAgYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fg8fRUEbTBtJG0cbRA4gPz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Pz8/Dx9GQRtMG0kbRxtFDiA1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NQ8fR0EbTBtJG0cfSEEbTBtJG0cbRyAgVW1sYXV0ZTogGUhBcmdlciAZSE9sIBlIVWJ1bmcgGUhhGUhvGUh1IBl7H0lBG0wbSRtHG0YgIEJsaW5rZW46IBtIQUNIVFVORxtMG0kgbm9ybWFsH0pBG0wbSRtHH0tBG0wbSRtHG0MgICowIyBTdGFydHNlaXRlH0xBG0wbSRtHHy9AWBtDOSAgICAgICAgICAgICAgIDAsMDAgUyAgICAgICAgICAgICAgICAgIB8vTw==", "naechste": "0", "wahl": {"0": "0"}, "titel": "Mosaik-Test"}, "77": {"cept": "FAwbIkEbIyBUHh9BQRtMG0kbRx9CQRtMG0kbRx9DQRtMG0kbRxtDG00gIDIxOjExOjAyH0RBG0wbSRtHH0VBG0wbSRtHG0cgIFR1ZXNkYXksIDEzLiBPY3RvYmVyIDIwMjYfRkEbTBtJG0cfR0EbTBtJG0cfSEEbTBtJG0cbRiAgVWhyemVpdCBkZXIgQnR4LVplbnRyYWxlH0lBG0wbSRtHH0pBG0wbSRtHH0tBG0wbSRtHH0xBG0wbSRtHH01BG0wbSRtHH05BG0wbSRtHH09BG0wbSRtHH1BBG0wbSRtHH1FBG0wbSRtHH1JBG0wbSRtHH1NBG0wbSRtHH1RBG0wbSRtHH1VBG0wbSRtHG0MqMCMgU3RhcnRzZWl0ZR8vQFgbQzc3ICAgICAgICAgICAgICAwLDAwIFMgICAgICAgICAgICAgICAgICAfL08=", "naechste": "0", "wahl": {"0": "0"}, "titel": "Uhrzeit"}};
+const COLS = 40, ROWS = 24;
+const CLUT = ['#000000','#ff2a2a','#2ad42a','#ffe02a','#2a4cff','#ff2aff','#2ad4ff','#ffffff'];
+
+// ---------- Einstellungen ----------
+const STD_URL = (location.protocol === 'http:' && location.hostname && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname))
+  ? `ws://${location.hostname}:81/btx` : 'ws://perflex-telegraph.local:81/btx';
+const cfg = Object.assign({ verbindung:'keine', url:STD_URL, baud:1200, tempo:true, btxcodes:true, echo:false, ton:true }, laden());
+function laden(){ try { return JSON.parse(localStorage.getItem('btx') || '{}'); } catch(e){ return {}; } }
+function speichern(){ try { localStorage.setItem('btx', JSON.stringify(cfg)); } catch(e){} }
+try { const q = new URLSearchParams(location.search);
+  if (q.get('kasten')) cfg.url = q.get('kasten'); if (q.get('verbindung')) cfg.verbindung = q.get('verbindung'); } catch(e){}
+
+// ---------- Bildschirmspeicher ----------
+function leereZelle(){ return { ch:' ', fg:7, bg:0, mos:false, dh:false, dw:false, blink:false }; }
+let zellen = [], zeilenBg = [], schirmBg = 0;
+function loeschen(){ zellen = []; zeilenBg = [];
+  for (let r = 0; r < ROWS; r++){ zellen.push(Array.from({length:COLS}, leereZelle)); zeilenBg.push(-1); } }
+loeschen();
+
+// ---------- Decoder ----------
+const D = { r:0, c:0, fg:7, bg:0, mos:false, dh:false, dw:false, blink:false, parallel:false, cursor:false,
+            esc:0, p:[], ss2:0, dia:0, dienst:null };
+function attrReset(){ D.fg = 7; D.bg = 0; D.dh = D.dw = D.blink = false; }
+function setzeCursor(r, c){ D.r = Math.max(0, Math.min(ROWS-1, r)); D.c = Math.max(0, Math.min(COLS-1, c)); }
+function vor(){ D.c++; if (D.c >= COLS){ D.c = 0; D.r = (D.r + 1) % ROWS; if (!D.parallel) attrReset(); } }
+function schreibe(ch, mos){
+  const z = zellen[D.r][D.c];
+  z.ch = ch; z.mos = mos; z.fg = D.fg; z.bg = D.bg; z.dh = D.dh; z.dw = D.dw; z.blink = D.blink;
+  vor(); if (D.dw) vor();
+}
+function attrZelle(){ // serielle (platzbelegende) Attribute: Zelle als Leerzeichen mit neuen Attributen
+  if (!D.parallel) schreibe(' ', false);
+}
+const DIA = { 0x41:'̀', 0x42:'́', 0x43:'̂', 0x44:'̃', 0x48:'̈', 0x4a:'̊', 0x4b:'̧' };
+const G2 = { 0x7b:'ß', 0x27:'§', 0x30:'°', 0x24:'$', 0x23:'£', 0x7c:'¶', 0x7d:'¼', 0x7e:'½', 0x40:'¤', 0x25:'¥', 0x2d:'←', 0x2e:'↑', 0x2f:'→', 0x2c:'←' };
+function byte(b){
+  if (D.esc === 1){                                   // nach ESC
+    if (b >= 0x20 && b <= 0x2f){ D.esc = 2; D.p = [b]; return; }
+    escFinal(b); D.esc = 0; return;
+  }
+  if (D.esc === 2){ D.p.push(b); if (b >= 0x30 && b <= 0x7e){ escLang(D.p); D.esc = 0; } return; }
+  if (D.esc === 3){ D.p.push(b); if (D.p.length === 2){ setzeCursor(D.p[0] - 0x41, D.p[1] - 0x41); D.esc = 0; } return; }
+  if (D.esc === 4){ // 1F 2F 40 <zeile>: Dienstzeile beginnen · 1F 2F 4F: beenden
+    if (b === 0x4f){ if (D.dienst){ Object.assign(D, D.dienst); D.dienst = null; } D.esc = 0; }
+    else if (b === 0x40){ D.esc = 6; }
+    else D.esc = 0;
+    return;
+  }
+  if (D.esc === 6){
+    D.dienst = { r:D.r, c:D.c, fg:D.fg, bg:D.bg, dh:D.dh, dw:D.dw, blink:D.blink, mos:D.mos };
+    setzeCursor((b & 0x3f) - 1, 0); attrReset(); D.mos = false; D.esc = 0; return;
+  }
+  if (D.esc === 5){ if (b === 0x2f){ D.esc = 4; } else { D.esc = 3; D.p = [b]; } return; }   // nach 1F
+  if (D.ss2 === 1){ if (DIA[b]){ D.dia = b; D.ss2 = 2; } else { schreibe(G2[b] || '?', false); D.ss2 = 0; } return; }
+  if (D.ss2 === 2){ const base = String.fromCharCode(b); let s = (base + DIA[D.dia]).normalize('NFC'); schreibe(s, false); D.ss2 = 0; return; }
+  switch (b){
+    case 0x0c: loeschen(); setzeCursor(0,0); attrReset(); D.mos = false; return;
+    case 0x1e: setzeCursor(0,0); return;
+    case 0x1f: D.esc = 5; return;
+    case 0x0d: D.c = 0; return;
+    case 0x0a: D.r = (D.r + 1) % ROWS; return;
+    case 0x0b: D.r = (D.r + ROWS - 1) % ROWS; return;
+    case 0x08: D.c = (D.c + COLS - 1) % COLS; return;
+    case 0x09: vor(); return;
+    case 0x0e: D.mos = true; return;
+    case 0x0f: D.mos = false; return;
+    case 0x19: D.ss2 = 1; return;
+    case 0x11: D.cursor = true; return;
+    case 0x14: D.cursor = false; return;
+    case 0x1b: D.esc = 1; return;
+    case 0x07: return;
+  }
+  if (b < 0x20 || b === 0x7f) return;
+  if (D.mos && ((b >= 0x20 && b < 0x40) || b >= 0x60)) schreibe(String.fromCharCode(b), true);
+  else schreibe(String.fromCharCode(b), false);
+}
+function escFinal(b){
+  if (b >= 0x40 && b <= 0x47){ D.fg = b - 0x40; attrZelle(); }
+  else if (b >= 0x50 && b <= 0x57){ D.bg = b - 0x50; attrZelle(); }
+  else if (b === 0x48){ D.blink = true; attrZelle(); } else if (b === 0x49){ D.blink = false; attrZelle(); }
+  else if (b === 0x4c){ D.dh = D.dw = false; attrZelle(); } else if (b === 0x4d){ D.dh = true; D.dw = false; attrZelle(); }
+  else if (b === 0x4e){ D.dw = true; D.dh = false; attrZelle(); } else if (b === 0x4f){ D.dh = D.dw = true; attrZelle(); }
+  else if (b === 0x5c){ D.bg = 0; attrZelle(); } else if (b === 0x5d){ D.bg = D.fg; attrZelle(); }
+}
+function escLang(p){
+  if (p[0] === 0x22 && p.length === 2){ D.parallel = p[1] === 0x41; return; }         // ESC 22 40/41
+  if (p[0] === 0x23 && p.length === 3){                                                   // ESC 23 20/21 5x
+    const f = p[2] - 0x50; if (f < 0 || f > 7) return;
+    if (p[1] === 0x20) schirmBg = f; else if (p[1] === 0x21) zeilenBg[D.r] = f;
+  }
+}
+
+// ---------- Darstellung ----------
+const cv = $('schirm'), cx = cv.getContext('2d');
+let CW = 16, CH = 24;
+function masse(){
+  const m = $('monitor'); const bw = m.clientWidth - 60, bh = m.clientHeight - 70;
+  CW = Math.max(8, Math.floor(Math.min(bw / COLS, bh / ROWS / 1.3))); CH = Math.round(CW * 1.3);
+  const dpr = window.devicePixelRatio || 1;
+  cv.style.width = (CW * COLS) + 'px'; cv.style.height = (CH * ROWS) + 'px';
+  cv.width = CW * COLS * dpr; cv.height = CH * ROWS * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', () => { masse(); });
+let blinkPhase = true; setInterval(() => { blinkPhase = !blinkPhase; }, 500);
+function zeichne(){
+  cx.fillStyle = CLUT[schirmBg]; cx.fillRect(0, 0, CW * COLS, CH * ROWS);
+  cx.font = `bold ${Math.round(CH * 0.78)}px "DejaVu Sans Mono","Courier New",monospace`; cx.textBaseline = 'middle';
+  for (let r = 0; r < ROWS; r++){
+    if (zeilenBg[r] >= 0){ cx.fillStyle = CLUT[zeilenBg[r]]; cx.fillRect(0, r * CH, CW * COLS, CH); }
+    for (let c = 0; c < COLS; c++){
+      const z = zellen[r][c]; const x = c * CW, y = r * CH;
+      const w = z.dw ? CW * 2 : CW, h = z.dh ? CH * 2 : CH;
+      if (z.bg || zeilenBg[r] >= 0){ cx.fillStyle = CLUT[z.bg]; if (z.bg) cx.fillRect(x, y, w, h); }
+      if (z.ch === ' ' || (z.blink && !blinkPhase)) continue;
+      cx.fillStyle = CLUT[z.fg];
+      if (z.mos){ mosaik(z.ch.charCodeAt(0), x, y, w, h); continue; }
+      cx.save(); cx.translate(x, y); cx.scale(z.dw ? 2 : 1, z.dh ? 2 : 1);
+      cx.fillText(z.ch, 1, CH / 2 + 1); cx.restore();
+      if (z.dw) c++;
+    }
+  }
+  if (D.cursor && blinkPhase){ cx.fillStyle = '#fff'; cx.fillRect(D.c * CW, D.r * CH + CH - 3, CW, 3); }
+  requestAnimationFrame(zeichne);
+}
+function mosaik(code, x, y, w, h){
+  // 2×3-Blockgrafik: Bits 1 2 / 4 8 / 16 64 (CEPT G1)
+  const bits = (code & 0x1f) | ((code & 0x40) ? 0x20 : 0);
+  const bw = w / 2, bh = h / 3;
+  [[0,0,1],[1,0,2],[0,1,4],[1,1,8],[0,2,16],[1,2,32]].forEach(([i,j,m]) => { if (bits & m) cx.fillRect(x + i*bw, y + j*bh, bw + 0.5, bh + 0.5); });
+}
+
+// ---------- Eingangspuffer mit 1200-Bd-Nachbildung ----------
+const rx = []; let rxZeit = 0;
+function empfange(bytes){ for (const b of bytes) rx.push(b); $('lRx').classList.add('gelb'); clearTimeout(empfange.t); empfange.t = setTimeout(() => $('lRx').classList.remove('gelb'), 150); }
+(function takt(){
+  const jetzt = performance.now();
+  if (rx.length){
+    if (cfg.tempo && cfg.verbindung !== 'seriell'){
+      if (rxZeit < jetzt - 100) rxZeit = jetzt;
+      while (rx.length && rxZeit <= jetzt){ byte(rx.shift()); rxZeit += 1000 / 120; }   // 120 Zeichen/s
+    } else { while (rx.length) byte(rx.shift()); }
+  }
+  requestAnimationFrame(takt);
+})();
+
+// ---------- Demo-Betrieb (offline) ----------
+let demoSeite = null, demoEingabe = null;
+function demoZeige(name){
+  const s = DEMO[name]; if (!s){ demoDienst('Seite ' + name + ' nicht vorhanden (Demo)'); return; }
+  demoSeite = s; empfange(Uint8Array.from(atob(s.cept), c => c.charCodeAt(0)));
+}
+function demoDienst(t){ const e = new TextEncoder(); empfange([0x1f,0x2f,0x40,0x58, 0x1b,0x41, ...e.encode(t.padEnd(40).slice(0,40)), 0x1f,0x2f,0x4f]); }
+function demoTaste(b){
+  const ch = String.fromCharCode(b);
+  if (b === 0x13 || ch === '*'){ demoEingabe = ''; demoDienst('*'); return; }
+  if (b === 0x1c || ch === '#'){
+    if (demoEingabe === null){ if (demoSeite && demoSeite.naechste) demoZeige(demoSeite.naechste); return; }
+    const w = demoEingabe.trim().toLowerCase(); demoEingabe = null;
+    const alias = { ls:'55', uhr:'77', mupid:'1', ccc:'3', '':'0' };
+    demoZeige(alias[w] !== undefined ? alias[w] : w); return;
+  }
+  if (demoEingabe !== null){ if (b === 0x08) demoEingabe = demoEingabe.slice(0,-1); else if (b >= 0x20) demoEingabe += ch; demoDienst('*' + demoEingabe); return; }
+  if (/[0-9]/.test(ch) && demoSeite && demoSeite.wahl[ch]) demoZeige(demoSeite.wahl[ch]);
+}
+
+// ---------- Leitung ----------
+let ws = null, port = null, schreiber = null, leser = null;
+function verbunden(){ return (ws && ws.readyState === 1) || !!schreiber; }
+function sendeRoh(arr){ const u = Uint8Array.from(arr); if (ws && ws.readyState === 1) ws.send(u); else if (schreiber) schreiber.write(u).catch(() => {}); }
+function tippe(arr){
+  if (verbunden()){ sendeRoh(arr); if (cfg.echo) empfange(arr); }
+  else for (const b of arr) demoTaste(b);
+}
+function status(t){ $('statustext').textContent = t; lampen(); }
+function lampen(){ $('lOnline').classList.toggle('an', verbunden()); $('lDemo').classList.toggle('gelb', !verbunden()); }
+async function verbinden(){
+  await trennen();
+  if (cfg.verbindung === 'wlan'){
+    status('verbinde …');
+    try { ws = new WebSocket(cfg.url); } catch(e){ status('Adresse ungültig'); return; }
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => status('ON LINE · WLAN');
+    ws.onmessage = e => empfange(typeof e.data === 'string' ? new TextEncoder().encode(e.data) : new Uint8Array(e.data));
+    ws.onclose = () => { ws = null; status('getrennt · Demo'); };
+    ws.onerror = () => status('WLAN-Fehler');
+  } else if (cfg.verbindung === 'seriell'){
+    if (!('serial' in navigator)){ status('WebSerial fehlt (Chrome/Edge nötig)'); return; }
+    try { port = await navigator.serial.requestPort(); await port.open({ baudRate:+cfg.baud, dataBits:8, parity:'none', stopBits:1 });
+      schreiber = port.writable.getWriter(); status('ON LINE · USB ' + cfg.baud + ' 8N1'); leseSchleife();
+    } catch(e){ status('Seriell: ' + e.message); port = null; schreiber = null; }
+  } else { status('offline · Demo-Seiten'); demoZeige('0'); }
+}
+async function leseSchleife(){
+  try { leser = port.readable.getReader();
+    for (;;){ const { value, done } = await leser.read(); if (done) break; if (value) empfange(value); }
+  } catch(e){ status('Seriell getrennt'); }
+  finally { try { leser.releaseLock(); } catch(e){} leser = null; lampen(); }
+}
+async function trennen(){
+  if (ws){ const w = ws; ws = null; try { w.close(); } catch(e){} }
+  if (leser){ try { await leser.cancel(); } catch(e){} }
+  if (schreiber){ try { schreiber.releaseLock(); } catch(e){} schreiber = null; }
+  if (port){ try { await port.close(); } catch(e){} port = null; }
+  lampen();
+}
+
+// ---------- Klang ----------
+let ac = null;
+function audioStart(){ if (ac){ if (ac.state === 'suspended') ac.resume(); return; } try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){} }
+function klick(){ if (!cfg.ton || !ac || ac.state !== 'running') return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'square'; o.frequency.value = 1400; g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.03); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.04); }
+
+// ---------- Tastatur ----------
+const Z = (l, w) => ({ l, w: w || 1 });
+const ALPHA = [
+  ['1','2','3','4','5','6','7','8','9','0', Z('LÖSCHEN',1.6)],
+  ['Q','W','E','R','T','Z','U','I','O','P','Ü'],
+  ['A','S','D','F','G','H','J','K','L','Ö','Ä'],
+  ['Y','X','C','V','B','N','M',',','.','-', Z('SET-UP',1.5)],
+  [Z('LEER',6), Z('ZURÜCK',1.5), Z('WEITER',1.5)]
+];
+const NUM = [['7','8','9'],['4','5','6'],['1','2','3'],[Z('*'),'0',Z('#')]];
+function key(t){
+  const k = document.createElement('div'); const label = typeof t === 'string' ? t : t.l;
+  k.className = 'k' + (label.length > 1 && label !== 'Ü' && label !== 'Ö' && label !== 'Ä' ? ' f' : '') + (label === '*' ? ' stern' : label === '#' ? ' raute' : '');
+  k.style.setProperty('--w', typeof t === 'string' ? 1 : t.w); k.textContent = label;
+  k.addEventListener('pointerdown', ev => { ev.preventDefault(); audioStart(); k.classList.add('druck'); klick(); taste(label); });
+  ['pointerup','pointerleave','pointercancel'].forEach(e => k.addEventListener(e, () => k.classList.remove('druck')));
+  return k;
+}
+for (const r of ALPHA){ const d = document.createElement('div'); d.className = 'reihe'; r.forEach(t => d.appendChild(key(t))); $('alpha').appendChild(d); }
+for (const r of NUM){ const d = document.createElement('div'); d.className = 'reihe'; r.forEach(t => d.appendChild(key(t))); $('num').appendChild(d); }
+function taste(label){
+  switch (label){
+    case '*': tippe([cfg.btxcodes ? 0x13 : 0x2a]); return;
+    case '#': tippe([cfg.btxcodes ? 0x1c : 0x23]); return;
+    case 'LÖSCHEN': tippe([0x08]); return;
+    case 'LEER': tippe([0x20]); return;
+    case 'ZURÜCK': tippe([cfg.btxcodes ? 0x13 : 0x2a, 0x30, 0x39, cfg.btxcodes ? 0x1c : 0x23]); return;  // *09# Seite neu
+    case 'WEITER': tippe([cfg.btxcodes ? 0x1c : 0x23]); return;
+    case 'SET-UP': $('setup').classList.toggle('offen'); return;
+  }
+  const m = { 'Ü':'UE', 'Ö':'OE', 'Ä':'AE' }; const s = m[label] || label.toLowerCase();
+  tippe([...new TextEncoder().encode(s)]);
+}
+document.addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('#setup')) return;
+  audioStart();
+  if (e.key === '*'){ taste('*'); e.preventDefault(); return; }
+  if (e.key === '#' || e.key === 'Enter'){ taste('#'); e.preventDefault(); return; }
+  if (e.key === 'Backspace'){ taste('LÖSCHEN'); e.preventDefault(); return; }
+  if (e.key.length === 1 && !e.ctrlKey && !e.altKey && e.key.charCodeAt(0) < 128){ tippe([e.key.charCodeAt(0)]); e.preventDefault(); }
+});
+
+// ---------- Set-up ----------
+function setupSync(){
+  $('verbindung').value = cfg.verbindung; $('url').value = cfg.url; $('baud').value = cfg.baud;
+  ['tempo','btxcodes','echo','ton'].forEach(k => $(k).checked = cfg[k]);
+  $('zeUrl').style.display = cfg.verbindung === 'wlan' ? '' : 'none'; $('zeBaud').style.display = cfg.verbindung === 'seriell' ? '' : 'none';
+}
+['verbindung','url','baud'].forEach(k => $(k).onchange = e => { cfg[k] = k === 'baud' ? +e.target.value : e.target.value.trim(); speichern(); setupSync(); });
+['tempo','btxcodes','echo','ton'].forEach(k => $(k).onchange = e => { cfg[k] = e.target.checked; speichern(); });
+$('verbinden').onclick = () => { audioStart(); verbinden(); };
+$('trennenB').onclick = () => { trennen().then(() => { status('offline · Demo-Seiten'); demoZeige('0'); }); };
+$('setupZu').onclick = () => $('setup').classList.remove('offen');
+
+setupSync(); masse(); requestAnimationFrame(zeichne); lampen();
+if (cfg.verbindung === 'wlan') verbinden(); else demoZeige('0');
+</script>
+</body>
+</html>

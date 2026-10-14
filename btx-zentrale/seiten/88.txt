@@ -1,0 +1,6 @@
+titel: Unix-Kommando
+dynamisch: shell
+kommando: uname -a; uptime
+hintergrund: schwarz
+naechste: 0
+wahl: 0=0

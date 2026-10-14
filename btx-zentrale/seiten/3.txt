@@ -1,0 +1,24 @@
+titel: Btx-Hack 1984
+hintergrund: schwarz
+naechste: 0
+wahl: 0=0
+
+{gelb}{dh}  1984: DER BTX-HACK
+
+{weiss}  Im November 1984 lasen Wau Holland
+{weiss}  und Steffen Wernery vom Chaos
+{weiss}  Computer Club ueber einen Fehler im
+{weiss}  Btx-System die Kennung der Hamburger
+{weiss}  Sparkasse mit.
+
+{cyan}  Damit riefen sie ueber Nacht eine
+{cyan}  eigene gebuehrenpflichtige CCC-Seite
+{cyan}  immer wieder auf – zu 9,97 DM je
+{cyan}  Abruf. Ergebnis: rund 135.000 DM.
+
+{gruen}  Am naechsten Tag gaben sie das Geld
+{gruen}  oeffentlich zurueck. Der Hack machte
+{gruen}  den CCC bekannt – und zeigte, dass
+{gruen}  "sicher" auf dem Papier nicht reicht.
+
+{gelb}  *0# Startseite

@@ -1,0 +1,49 @@
+TELEGRAPHEN-KIOSK · RCCW OE6ZNG · Rev A
+Medion Akoya E3216 mit Ubuntu 24.04 als Emulations-Terminal
+
+INHALT
+  telegraph-kiosk.sh       Einrichtungsskript
+  www/zeigertelegraph.html Zeigertelegraph (Siemens-Prinzip)
+  www/la100.html           Blattschreiber LA100
+  www/hughes.html          Hughes-Typendrucker (Klaviatur nach Museumsfoto)
+  www/ferndrucker.html     Ferndrucker Patent Hoffmann / Siemens (Wechselstrom-Schrittschaltung)
+  www/btx.html             Bildschirmtext-Terminal (CEPT-Decoder, MUPID-artig, Demo-Seiten eingebaut)
+  www/vt52.html            DEC VT52 (80×24, grüner Phosphor, voller VT52-Escape-Satz)
+  www/lorenz.html          Lorenz-Fernschreiber (ITA2, Bu/Zi, Wer-da, Blattschreiber, Start-Stopp-Oszilloskop)
+
+EINRICHTEN (pro Notebook, Internet nötig)
+  1. Ordner auf das Notebook kopieren (USB-Stick), Terminal darin öffnen
+  2. sudo ./telegraph-kiosk.sh zeiger --name telegraph-zeiger
+       oder   la100  --name telegraph-la100
+       oder   hughes --name telegraph-hughes
+       oder   ferndrucker --name telegraph-ferndrucker
+       oder   btx --name telegraph-btx
+       oder   vt52 --name telegraph-vt52
+       oder   lorenz --name telegraph-lorenz
+       oder   auswahl                  (Startseite mit allen Emulationen)
+     Optional:
+       --verbindung wlan|seriell|keine     Vorgabe: keine
+       --kasten ws://…                     Vorgabe: ws://perflex-telegraph.local:81/<rolle>
+       --offline                           Updates für die Veranstaltung aussetzen
+  3. sudo reboot  → das Gerät startet direkt im Vollbild in die Emulation
+
+WAS DAS SKRIPT TUT
+  - installiert cage (Wayland-Kiosk), Google Chrome (WebSerial), avahi (.local-Namen), SSH
+  - legt den Benutzer "telegraph" an (Autologin, Gruppe dialout für USB-Seriell)
+  - lokaler Webserver nur auf localhost:8080 (sicherer Kontext für WebSerial)
+  - kein Standby, kein Sperrbildschirm, Deckel/Klappen wird ignoriert
+  - Wischgesten, Zoom und Übersetzungsleiste in Chrome aus
+
+WARTUNG AM GERÄT
+  Strg+Alt+F3, als normaler Benutzer anmelden, dann:
+    sudo telegraph-kiosk status
+    sudo telegraph-kiosk rolle la100 --verbindung wlan
+    sudo telegraph-kiosk neustart
+    sudo telegraph-kiosk aus          (normaler Desktop nach Neustart)
+  oder per SSH:  ssh <benutzer>@telegraph-zeiger.local
+
+HINWEISE
+  - WebSerial fragt beim ersten "Verbinden" nach dem Port; dafür einmal antippen.
+  - Seiten nachträglich ändern: neue HTML nach /opt/telegraph/www kopieren,
+    dann sudo telegraph-kiosk neustart.
+  - Der normale Benutzer und seine Daten bleiben unangetastet.

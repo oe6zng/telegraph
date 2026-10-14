@@ -1,0 +1,22 @@
+titel: Gegenstelle
+hintergrund: schwarz
+naechste: 3
+wahl: 0=0
+
+{gelb}{dh}  TELEGRAPHEN-GEGENSTELLE
+
+{weiss}  Ein Kasten, sieben Epochen:
+
+{cyan}  1847 {weiss} Zeigertelegraph (Hipp)
+{cyan}  1855 {weiss} Hughes-Typendrucker
+{cyan}  1895 {weiss} Ferndrucker Patent Hoffmann
+{cyan}  1930 {weiss} Lorenz-Fernschreiber, ITA2
+{cyan}  1975 {weiss} DEC VT52
+{cyan}  1982 {weiss} DEC LA100
+{cyan}  1984 {weiss} MUPID an Bildschirmtext
+
+{gruen}  Was in Stueckzahl gefertigt wurde,
+{gruen}  bildet die Software nach. Was ueber
+{gruen}  die Leitung geht, ist echt.
+
+{gelb}  # weiter   *0# Startseite

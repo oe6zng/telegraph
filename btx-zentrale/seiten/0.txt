@@ -1,0 +1,21 @@
+titel: Startseite
+hintergrund: blau
+wahl: 1=1 2=2 3=3 5=55 7=77 8=88
+naechste: 1
+
+{gelb}{dh}  BILDSCHIRMTEXT
+
+{weiss}  Btx-Zentrale des RCCW  ·  OE6ZNG
+{cyan}  Raspberry Pi 5 · CEPT · 1200 Bd
+
+{weiss}  Angeschlossen: MUPID C2A2 (TU Graz)
+
+{gelb}  1 {weiss} Der MUPID
+{gelb}  2 {weiss} Die Telegraphen-Gegenstelle
+{gelb}  3 {weiss} 1984: Der Btx-Hack des CCC
+{gelb}  5 {weiss} Verzeichnis der Unix-Maschine (*ls#)
+{gelb}  7 {weiss} Uhrzeit (*uhr#)
+{gelb}  8 {weiss} Unix-Kommando als Seite
+
+{cyan}  Seitenwahl: *Seite#   weiter: #
+{cyan}  Ziffer allein = Kurzwahl

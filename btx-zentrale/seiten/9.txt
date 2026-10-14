@@ -1,0 +1,16 @@
+titel: Mosaik-Test
+hintergrund: schwarz
+naechste: 0
+wahl: 0=0
+
+{gelb}{dh}  MOSAIK-TEST
+
+{rot}{mosaik}  !"#$%&'()*+,-./0123456789:;<=>?{text}
+{gruen}{mosaik}  `abcdefghijklmnopqrstuvwxyz{|}~{text}
+{blau}{mosaik} ??????????????????????????????{text}
+{magenta}{mosaik} 55555555555555555555555555555555{text}
+
+{weiss}  Umlaute: Ärger Öl Übung äöü ß
+{cyan}  Blinken: {blink}ACHTUNG{normal} normal
+
+{gelb}  *0# Startseite

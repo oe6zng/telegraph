@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telegraphen-Gegenstelle</title>
+<meta name="description" content="Ein Kasten, sieben Epochen: eine authentische Gegenstelle für Zeigertelegraph, Hughes, Ferndrucker, Fernschreiber, VT52, LA100 und Bildschirmtext. RCCW · OE6ZNG · 40C3.">
+<style>
+:root{ --bg:#15110c; --bg2:#1f1810; --holz:#3a2416; --messing:#d4a84b; --messing-hell:#f3d892; --messing-dunkel:#6e4c16; --papier:#efe3c2; --text:#eadcbc; --text2:#b9a98f; --gruen:#7dff7a; --rot:#d0442f; --blau:#4f7fd6; --amber:#ffb347; }
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;background:#15110c}
+body{margin:0;background:radial-gradient(ellipse at 30% 0%,var(--bg2),var(--bg) 60%);color:var(--text);font-family:Georgia,"Times New Roman",serif;line-height:1.5}
+a{color:var(--messing-hell)}
+header{padding:56px 20px 40px;text-align:center;border-bottom:1px solid #6e4c1655}
+header h1{margin:0;font-size:clamp(28px,5vw,52px);letter-spacing:.08em;font-variant:small-caps;color:var(--messing-hell)}
+header .sub{margin:10px auto 0;max-width:720px;font-size:clamp(16px,2.2vw,20px);color:var(--text2)}
+header .leitsatz{margin:28px auto 0;max-width:760px;padding:18px 24px;border:1px solid var(--messing-dunkel);border-radius:8px;background:#0006;font-size:clamp(15px,2vw,19px)}
+header .leitsatz b{color:var(--messing)}
+nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:16px;position:sticky;top:0;background:rgba(21,17,12,.94);z-index:5;border-bottom:1px solid #6e4c1633}
+nav a{text-decoration:none;font-size:14px;padding:6px 12px;border:1px solid var(--messing-dunkel);border-radius:999px;color:var(--text)}
+nav a:hover{background:#d4a84b22}
+main{max-width:1080px;margin:0 auto;padding:20px 16px 80px}
+h2{font-variant:small-caps;letter-spacing:.1em;color:var(--messing);font-size:26px;margin:56px 0 16px;border-bottom:1px solid #6e4c1655;padding-bottom:6px}
+p{max-width:760px}
+/* Zeitleiste */
+.zeitleiste{position:relative;margin:30px 0;padding-left:28px}
+.zeitleiste::before{content:"";position:absolute;left:10px;top:0;bottom:0;width:3px;background:linear-gradient(var(--messing-dunkel),var(--messing),var(--messing-dunkel))}
+.epoche{position:relative;display:grid;grid-template-columns:200px minmax(0,1fr);gap:22px;margin-bottom:34px;padding:18px;background:#0005;border:1px solid #6e4c1655;border-radius:10px}
+.epoche::before{content:"";position:absolute;left:-24px;top:26px;width:14px;height:14px;border-radius:50%;background:var(--messing);box-shadow:0 0 0 4px var(--bg),0 0 0 6px var(--messing-dunkel)}
+.epoche .jahr{position:absolute;left:-28px;top:-14px;transform:translateX(-100%);display:none}
+.bild{aspect-ratio:1;background:linear-gradient(160deg,#2b1c10,#120b06);border-radius:8px;border:1px solid #6e4c1655;display:flex;align-items:center;justify-content:center;padding:10px}
+.bild svg{width:100%;height:100%}
+.epoche h3{margin:0 0 2px;font-size:22px;color:var(--messing-hell)}
+.epoche h3 small{font-size:14px;color:var(--text2);font-weight:normal;margin-left:8px;font-family:Helvetica,Arial,sans-serif;letter-spacing:.05em}
+.epoche .was{margin:6px 0 10px;color:var(--text)}
+.code{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:14px;align-items:start;margin-top:10px}
+.code dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:14px;font-family:Helvetica,Arial,sans-serif}
+.code dt{color:var(--text2)}.code dd{margin:0}
+.signal{background:#071007;border-radius:6px;box-shadow:inset 0 0 10px #000;padding:6px}
+.signal svg{width:100%;height:auto;display:block}
+.signal .bez{font:10px Helvetica,Arial,sans-serif;fill:#4fae4c}
+.aktion{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}
+.aktion a{font:13px Helvetica,Arial,sans-serif;text-decoration:none;padding:6px 10px;border-radius:5px;background:linear-gradient(var(--messing-hell),var(--messing));color:#2a1a08;border:1px solid var(--messing-dunkel)}
+.aktion a.leise{background:none;color:var(--text);border-color:#6e4c1688}
+/* Vergleich */
+table{width:100%;border-collapse:collapse;font:14px Helvetica,Arial,sans-serif}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #6e4c1644;vertical-align:top}
+th{color:var(--messing);font-weight:normal;letter-spacing:.05em}
+/* Architektur */
+.arch{background:#0005;border:1px solid #6e4c1655;border-radius:10px;padding:16px}
+.arch svg{width:100%;height:auto}
+footer{text-align:center;color:var(--text2);font-size:13px;padding:30px 16px 50px;border-top:1px solid #6e4c1655;font-family:Helvetica,Arial,sans-serif}
+@media (max-width:720px){ .epoche{grid-template-columns:1fr} .bild{max-width:200px} .code{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<header>
+  <h1>Telegraphen-Gegenstelle</h1>
+  <p class="sub">Ein Kasten, sieben Epochen. Eine authentische Gegenstelle für echte Exponate: vom Zeigertelegraphen 1847 bis zum Bildschirmtext 1984. Gebaut vom RCCW (OE6ZNG) für den 40C3 und das Museum Echophysics in Pöllau.</p>
+  <div class="leitsatz"><b>Was im Original in Stückzahl gefertigt wurde</b> – Tasten, Hebel, Typen, Papier – bildet die Software nach. <b>Was über die Leitung geht, ist echt:</b> Strom, Spannung, Polarität, Zeitverhalten und Synchronismus, ohne Kompromiss. Die Grenze liegt an der Anschlussklemme.</div>
+</header>
+<nav>
+  <a href="#zeitleiste">Zeitleiste</a><a href="#codierung">Codierung im Vergleich</a><a href="#aufbau">Aufbau</a><a href="#demo">Paradedemo</a><a href="#mitmachen">Mitmachen</a>
+</nav>
+<main>
+<h2 id="zeitleiste">Zeitleiste</h2>
+<p>Sieben Verfahren, ein roter Faden: Wie wird aus einem Zeichen ein Signal auf der Leitung, und wie bleiben zwei Maschinen im Takt? Jede Station zeigt das Gerät, die Codierung und ein Oszillogramm des Linienstroms.</p>
+<div class="zeitleiste">
+
+<!-- 1847 Zeigertelegraph -->
+<article class="epoche" id="hipp">
+  <div class="bild"><svg viewBox="0 0 200 200" aria-label="Zeigertelegraph"><circle cx="100" cy="100" r="88" fill="#d4a84b"/><circle cx="100" cy="100" r="80" fill="#1a110a"/><circle cx="100" cy="100" r="66" fill="#d4a84b"/>
+    <g fill="#3a2a10" font-family="Georgia" font-size="11" font-weight="bold" text-anchor="middle"><text x="100" y="44">✚</text><text x="128" y="52">A</text><text x="148" y="72">B</text><text x="158" y="100">C</text><text x="150" y="128">D</text><text x="130" y="150">E</text><text x="100" y="160">F</text><text x="70" y="150">G</text><text x="50" y="128">H</text><text x="42" y="100">I</text><text x="52" y="72">K</text><text x="72" y="52">L</text></g>
+    <path d="M97 110 L100 50 L103 110 Z" fill="#2a3a66"/><circle cx="100" cy="106" r="7" fill="#d4a84b" stroke="#3a2a10"/></svg></div>
+  <div>
+    <h3>Zeigertelegraph <small>Siemens &amp; Halske 1847 · Exponat: Hipp, Neuchâtel</small></h3>
+    <p class="was">Zwei Apparate liegen mit der Batterie in einer Schleife. Jeder Anker unterbricht beim Anziehen den Strom selbst, wie ein Wagnerscher Hammer, und schaltet den Zeiger einen Schritt weiter. Da Strom nur fließt, wenn <em>beide</em> Kontakte geschlossen sind, wartet der schnellere Apparat auf den langsameren. Gleichlauf ohne Uhr.</p>
+    <div class="code"><dl>
+      <dt>Codierung</dt><dd>Schrittzählung, 1 aus N Positionen</dd><dt>Synchronisation</dt><dd>Selbstunterbrechung (gegenseitige Verriegelung)</dd><dt>Zeichenende</dt><dd>Zeiger bleibt stehen, Schleife offen</dd><dt>Tempo</dt><dd>5–10 Schritte/s, vom Anker bestimmt</dd><dt>Leitung</dt><dd>Gleichstromschleife, Batterie in Reihe</dd></dl>
+      <div class="signal"><svg viewBox="0 0 230 70"><text class="bez" x="4" y="10">Strom</text><path d="M4 50 h10 v-30 h8 v30 h8 v-30 h8 v30 h8 v-30 h8 v30 h8 v-30 h8 v30 h60 v-30 h8 v30 h8 v-30 h8 v30 h60" fill="none" stroke="#7dff7a" stroke-width="2"/><text class="bez" x="30" y="64">5 Schritte = E</text><text class="bez" x="150" y="64">Halt · 2 = B</text></svg></div>
+    </div>
+    <div class="aktion"><a href="emulation/zeigertelegraph.html">Emulation öffnen</a></div>
+  </div>
+</article>
+
+<!-- 1855 Hughes -->
+<article class="epoche" id="hughes">
+  <div class="bild"><svg viewBox="0 0 200 200" aria-label="Hughes-Typendrucker"><rect x="20" y="120" width="160" height="50" rx="4" fill="#3a2416"/><g><rect x="28" y="124" width="12" height="40" fill="#f2ead6"/><rect x="42" y="124" width="12" height="26" fill="#1d1a18"/><rect x="56" y="124" width="12" height="40" fill="#f2ead6"/><rect x="70" y="124" width="12" height="26" fill="#1d1a18"/><rect x="84" y="124" width="12" height="40" fill="#f2ead6"/><rect x="98" y="124" width="12" height="26" fill="#1d1a18"/><rect x="112" y="124" width="12" height="40" fill="#f2ead6"/><rect x="126" y="124" width="12" height="26" fill="#1d1a18"/><rect x="140" y="124" width="12" height="40" fill="#f2ead6"/><rect x="154" y="124" width="12" height="26" fill="#1d1a18"/></g>
+    <circle cx="100" cy="70" r="40" fill="#5d6676" stroke="#d4a84b" stroke-width="4"/><circle cx="100" cy="70" r="28" fill="#1d1f26"/><g fill="#f2ead6" font-family="Georgia" font-size="9" text-anchor="middle"><text x="100" y="40">A</text><text x="124" y="52">C</text><text x="132" y="74">E</text><text x="124" y="96">G</text><text x="100" y="106">I</text><text x="76" y="96">L</text><text x="68" y="74">N</text><text x="76" y="52">P</text></g><rect x="60" y="108" width="80" height="4" fill="#efe3c2"/></svg></div>
+  <div>
+    <h3>Hughes-Typendrucker <small>David Edward Hughes 1855</small></h3>
+    <p class="was">Typenrad und Schlitten laufen bei Sender und Empfänger synchron, etwa 120 U/min. Eine Taste hebt ihren Stift; überstreicht der Schlitten ihn, geht <em>ein</em> Stromstoß hinaus. Der Empfänger druckt, was in diesem Augenblick am Druckpunkt steht. Die Information liegt allein im <em>Zeitpunkt</em>, und jeder Druck korrigiert zugleich die Phase.</p>
+    <div class="code"><dl>
+      <dt>Codierung</dt><dd>Zeitlage eines Impulses, 1 aus 28 je Umdrehung</dd><dt>Synchronisation</dt><dd>Fliehkraftregler + Phasenkorrektur beim Druck</dd><dt>Zeichenvorrat</dt><dd>56 Typen, Buchstaben-/Zeichenweiß</dd><dt>Tempo</dt><dd>bis 2 Zeichen/Umdrehung, ca. 45 Wörter/min</dd><dt>Leitung</dt><dd>kurze Gleichstromstöße</dd></dl>
+      <div class="signal"><svg viewBox="0 0 230 70"><text class="bez" x="4" y="10">Strom</text><g stroke="#0f3a12"><line x1="20" y1="18" x2="20" y2="56"/><line x1="120" y1="18" x2="120" y2="56"/><line x1="220" y1="18" x2="220" y2="56"/></g><path d="M4 52 h58 v-30 h4 v30 h88 v-30 h4 v30 h60" fill="none" stroke="#7dff7a" stroke-width="2"/><text class="bez" x="22" y="66">Umdrehung 1 · L</text><text class="bez" x="122" y="66">Umdrehung 2 · S</text></svg></div>
+    </div>
+    <div class="aktion"><a href="emulation/hughes.html">Emulation öffnen</a></div>
+  </div>
+</article>
+
+<!-- 1895 Hoffmann -->
+<article class="epoche" id="hoffmann">
+  <div class="bild"><svg viewBox="0 0 200 200" aria-label="Ferndrucker Hoffmann"><rect x="20" y="100" width="160" height="80" rx="4" fill="#5a3016"/><rect x="28" y="106" width="144" height="66" fill="#d2a64a"/>
+    <g fill="#1a1715"><circle cx="48" cy="120" r="7" fill="#f2ead6"/><circle cx="66" cy="120" r="7"/><circle cx="84" cy="120" r="7"/><circle cx="102" cy="120" r="7"/><circle cx="120" cy="120" r="7"/><circle cx="138" cy="120" r="7"/><circle cx="156" cy="120" r="7"/>
+      <circle cx="54" cy="138" r="7"/><circle cx="72" cy="138" r="7"/><circle cx="90" cy="138" r="7"/><circle cx="108" cy="138" r="7"/><circle cx="126" cy="138" r="7"/><circle cx="144" cy="138" r="7" fill="#f2ead6"/><circle cx="162" cy="138" r="7"/>
+      <circle cx="60" cy="156" r="7"/><circle cx="78" cy="156" r="7"/><circle cx="96" cy="156" r="7"/><circle cx="114" cy="156" r="7"/><circle cx="132" cy="156" r="7"/><circle cx="150" cy="156" r="7"/><circle cx="168" cy="156" r="7"/></g>
+    <rect x="30" y="30" width="110" height="64" fill="#d4a84b"/><circle cx="70" cy="60" r="18" fill="#5d6676"/><circle cx="110" cy="62" r="12" fill="#5d6676"/><circle cx="160" cy="55" r="24" fill="#8a8f98"/><circle cx="160" cy="55" r="14" fill="#efe3c2"/><rect x="140" y="80" width="40" height="3" fill="#efe3c2"/></svg></div>
+  <div>
+    <h3>Ferndrucker <small>Patent Hoffmann 1895 · Siemens-&amp;-Halske-Ferndrucker</small></h3>
+    <p class="was">Ein druckender Zeigertelegraph: Eine Bürste läuft über einen Stromwender mit 28 Segmenten, abwechselnd an + und −. Jeder Polwechsel schaltet das Typenrad einen Schritt weiter. Eine gedrückte Taste hält den Arm an, der Dauerstrom löst den trägen Druckmagneten aus. Hoffmann zieht die Feder von Hand auf, Siemens spannt sie mit einem Motor nach.</p>
+    <div class="code"><dl>
+      <dt>Codierung</dt><dd>Schrittzählung durch Polwechsel, 28 je Umlauf</dd><dt>Synchronisation</dt><dd>Start aus Buchstabenweiß, Auslaufen in die Ruhelage</dd><dt>Druck</dt><dd>Dauerstrom (nur darauf spricht der Druckmagnet an)</dd><dt>Tempo</dt><dd>ca. 120 Zeichen/min</dd><dt>Leitung</dt><dd>±12 V über 50 Ω, Einfachleitung mit Erde</dd></dl>
+      <div class="signal"><svg viewBox="0 0 230 70"><text class="bez" x="4" y="10">+12 V</text><text class="bez" x="4" y="60">−12 V</text><line x1="4" y1="37" x2="226" y2="37" stroke="#0f3a12"/><path d="M30 20 h10 v34 h10 v-34 h10 v34 h10 v-34 h10 v34 h10 v-34 h60 v34 h10 v-34 h10 v34 h10 v-34 h46" fill="none" stroke="#7dff7a" stroke-width="2"/><text class="bez" x="70" y="68">Schritte</text><text class="bez" x="132" y="18">Druck</text></svg></div>
+    </div>
+    <div class="aktion"><a href="emulation/ferndrucker.html">Emulation öffnen</a><a class="leise" href="https://epilog.de/der-hoffmannsche-fernschreiber.das-neue-universum.1898">Quelle 1898</a></div>
+  </div>
+</article>
+
+<!-- 1930 Lorenz -->
+<article class="epoche" id="lorenz">
+  <div class="bild"><svg viewBox="0 0 200 200" aria-label="Lorenz-Fernschreiber"><rect x="20" y="60" width="160" height="110" rx="8" fill="#6f7a66"/><rect x="40" y="30" width="120" height="50" fill="#f6f1e3"/><g stroke="#262233" stroke-width="2"><line x1="50" y1="42" x2="140" y2="42"/><line x1="50" y1="52" x2="120" y2="52"/><line x1="50" y1="62" x2="150" y2="62"/></g>
+    <g fill="#2a2a2a" stroke="#9aa08f" stroke-width="2"><circle cx="50" cy="105" r="8"/><circle cx="70" cy="105" r="8"/><circle cx="90" cy="105" r="8"/><circle cx="110" cy="105" r="8"/><circle cx="130" cy="105" r="8"/><circle cx="150" cy="105" r="8"/><circle cx="60" cy="125" r="8"/><circle cx="80" cy="125" r="8"/><circle cx="100" cy="125" r="8"/><circle cx="120" cy="125" r="8"/><circle cx="140" cy="125" r="8"/><circle cx="70" cy="145" r="8"/><circle cx="90" cy="145" r="8"/><circle cx="110" cy="145" r="8"/><circle cx="130" cy="145" r="8"/></g></svg></div>
+  <div>
+    <h3>Fernschreiber <small>Baudot 1874 · Murray · Start-Stopp ab 1920 · Exponat: Lorenz Lo15</small></h3>
+    <p class="was">Der Durchbruch: Jedes Zeichen ist ein 5-Bit-Binärwort (ITA2) und synchronisiert sich selbst mit Start- und Stoppschritt. Gleichlaufende Uhren braucht es nicht mehr, nur gleich eingestellte Geschwindigkeit. Dieses Prinzip steckt bis heute in jedem UART, und deshalb heißen serielle Geräte unter Unix <code>tty</code>.</p>
+    <div class="code"><dl>
+      <dt>Codierung</dt><dd>ITA2, 5 Bit, Bu/Zi-Umschaltung</dd><dt>Synchronisation</dt><dd>Start-Stopp je Zeichen (1 + 5 + 1,5 Schritte)</dd><dt>Tempo</dt><dd>50 Bd, 20 ms/Schritt, ca. 400 Zeichen/min</dd><dt>Leitung</dt><dd>Stromschleife 40 mA (Einfach- oder Doppelstrom)</dd></dl>
+      <div class="signal"><svg viewBox="0 0 230 70"><text class="bez" x="4" y="10">40 mA</text><text class="bez" x="4" y="60">0</text><path d="M4 22 h26 v30 h20 v-30 h20 v30 h20 v-30 h40 v30 h20 v-30 h50" fill="none" stroke="#7dff7a" stroke-width="2"/><g class="bez"><text x="30" y="66">St</text><text x="52" y="66">1</text><text x="72" y="66">0</text><text x="92" y="66">1</text><text x="112" y="66">1</text><text x="132" y="66">0</text><text x="152" y="66">Stopp</text></g><text class="bez" x="150" y="18">= R</text></svg></div>
+    </div>
+    <div class="aktion"><a href="emulation/lorenz.html">Emulation öffnen</a></div>
+  </div>
+</article>
+
+<!-- 1975 VT52 -->
+<article class="epoche" id="vt52">
+  <div class="bild"><svg viewBox="0 0 200 200" aria-label="DEC VT52"><path d="M30 150 L40 40 Q40 30 50 30 L150 30 Q160 30 160 40 L170 150 Z" fill="#d8d1bf"/><rect x="52" y="45" width="96" height="72" rx="6" fill="#061008"/><g fill="#33ff66" font-family="monospace" font-size="8"><text x="58" y="58">$ who</text><text x="58" y="68">hipp  tty01</text><text x="58" y="78">$ ls</text><text x="58" y="88">telegramme</text><text x="58" y="98">$ _</text></g><rect x="20" y="150" width="160" height="30" rx="4" fill="#b8af99"/><g fill="#efe9dc"><rect x="30" y="156" width="140" height="6"/><rect x="30" y="166" width="140" height="6"/></g></svg></div>
+  <div>
+    <h3>DEC VT52 <small>Digital Equipment 1975</small></h3>
+    <p class="was">Vom Papier auf den Bildschirm: Dieselbe Start-Stopp-Übertragung wie beim Fernschreiber, nur schneller und mit ASCII. Neu sind Steuerfolgen mit ESC, die den Cursor positionieren und Bildschirmteile löschen: der Anfang des Bildschirmterminals, auf dem Editoren wie <code>vi</code> entstanden.</p>
+    <div class="code"><dl>
+      <dt>Codierung</dt><dd>ASCII, 7 Bit, Escape-Sequenzen</dd><dt>Synchronisation</dt><dd>Start-Stopp, 8N1 / 7E1</dd><dt>Tempo</dt><dd>bis 9600 Bd</dd><dt>Leitung</dt><dd>RS-232 (±12 V) oder 20-mA-Schleife</dd></dl>
+      <div class="signal"><svg viewBox="0 0 230 70"><text class="bez" x="4" y="10">+12</text><text class="bez" x="4" y="60">−12</text><line x1="4" y1="37" x2="226" y2="37" stroke="#0f3a12"/><path d="M4 22 h20 v30 h14 v-30 h14 v30 h14 v-30 h28 v30 h14 v-30 h14 v30 h14 v-30 h14 v30 h14 v-30 h62" fill="none" stroke="#7dff7a" stroke-width="2"/><g class="bez"><text x="24" y="66">St</text><text x="40" y="66">1</text><text x="54" y="66">0</text><text x="68" y="66">1</text><text x="82" y="66">1</text><text x="96" y="66">0</text><text x="110" y="66">1</text><text x="124" y="66">0</text><text x="138" y="66">0</text><text x="152" y="66">Stopp</text></g><text class="bez" x="170" y="18">= ESC</text></svg></div>
+    </div>
+    <div class="aktion"><a href="emulation/vt52.html">Emulation öffnen</a></div>
+  </div>
+</article>
+
+<!-- 1982 LA100 -->
+<article class="epoche" id="la100">
+  <div class="bild"><svg viewBox="0 0 200 200" aria-label="DEC LA100"><rect x="20" y="90" width="160" height="80" rx="8" fill="#d8d1bf"/><rect x="30" y="40" width="140" height="60" fill="#fbfaf3"/><g fill="#eaf4e9"><rect x="30" y="40" width="140" height="10"/><rect x="30" y="60" width="140" height="10"/><rect x="30" y="80" width="140" height="10"/></g><g fill="#2a241d"><circle cx="36" cy="46" r="2"/><circle cx="36" cy="58" r="2"/><circle cx="36" cy="70" r="2"/><circle cx="36" cy="82" r="2"/><circle cx="164" cy="46" r="2"/><circle cx="164" cy="58" r="2"/><circle cx="164" cy="70" r="2"/><circle cx="164" cy="82" r="2"/></g><g fill="#1e2130" font-family="monospace" font-size="7"><text x="44" y="48">login: hipp</text><text x="44" y="68">$ ls -l</text><text x="44" y="88">total 32</text></g><g fill="#efe9dc" stroke="#8e8572"><rect x="30" y="110" width="140" height="10"/><rect x="30" y="126" width="140" height="10"/><rect x="30" y="142" width="140" height="10"/></g></svg></div>
+  <div>
+    <h3>DEC LA100 <small>Digital Equipment 1982</small></h3>
+    <p class="was">Das Druckterminal: ein <code>tty</code> im wörtlichen Sinn, Login auf Papier. Elektrisch ein RS-232-Gerät wie das VT52, aber mit Flusssteuerung, weil der Druckkopf nicht mit 9600 Bd mithält. Es sagt dem Rechner mit XOFF „warte" und mit XON „weiter", und das Protokoll heißt bis heute so.</p>
+    <div class="code"><dl>
+      <dt>Codierung</dt><dd>ASCII, Escape-Sequenzen, Überdruck mit BS</dd><dt>Synchronisation</dt><dd>Start-Stopp</dd><dt>Flusssteuerung</dt><dd>XON/XOFF (0x11 / 0x13)</dd><dt>Tempo</dt><dd>bis 240 Zeichen/s Druck, 9600 Bd Leitung</dd><dt>Leitung</dt><dd>RS-232</dd></dl>
+      <div class="signal"><svg viewBox="0 0 230 70"><text class="bez" x="4" y="10">Rechner → Drucker</text><g fill="#7dff7a"><rect x="4" y="22" width="80" height="12"/><rect x="130" y="22" width="60" height="12"/></g><text class="bez" x="88" y="32">Pause</text><text class="bez" x="4" y="50">Drucker → Rechner</text><g fill="#ffb347"><rect x="84" y="54" width="3" height="10"/><rect x="127" y="54" width="3" height="10"/></g><text class="bez" x="90" y="63">XOFF</text><text class="bez" x="132" y="63">XON</text></svg></div>
+    </div>
+    <div class="aktion"><a href="emulation/la100.html">Emulation öffnen</a></div>
+  </div>
+</article>
+
+<!-- 1984 MUPID / Btx -->
+<article class="epoche" id="btx">
+  <div class="bild"><svg viewBox="0 0 200 200" aria-label="MUPID Bildschirmtext"><rect x="40" y="30" width="120" height="90" rx="8" fill="#2a2622"/><rect x="48" y="38" width="104" height="74" rx="4" fill="#2a4cff"/><g font-family="monospace" font-size="8" font-weight="bold"><text x="54" y="50" fill="#ffe02a">BILDSCHIRMTEXT</text><text x="54" y="62" fill="#fff">1 Der MUPID</text><text x="54" y="72" fill="#fff">2 Gegenstelle</text><text x="54" y="82" fill="#fff">3 Btx-Hack 1984</text></g><g fill="#ff2a2a"><rect x="54" y="88" width="8" height="8"/><rect x="66" y="88" width="8" height="8"/></g><g fill="#2ad42a"><rect x="78" y="88" width="8" height="8"/><rect x="90" y="88" width="8" height="8"/></g><text x="54" y="108" fill="#ffe02a" font-family="monospace" font-size="7">*ls#      0,00 S</text>
+    <rect x="30" y="135" width="140" height="40" rx="4" fill="#d9d2c0"/><g fill="#efe9dc" stroke="#8e8572"><rect x="38" y="142" width="80" height="8"/><rect x="38" y="156" width="80" height="8"/></g><g fill="#ffe02a" stroke="#8e8572"><rect x="126" y="142" width="16" height="10"/><rect x="146" y="142" width="16" height="10"/></g><text x="130" y="150" font-size="8" font-weight="bold" fill="#3a2a08">* #</text></svg></div>
+  <div>
+    <h3>Bildschirmtext <small>Btx ab 1983 · Exponat: MUPID C2A2, TU Graz</small></h3>
+    <p class="was">Der Sprung von der Zeichenfolge zur <em>Seite</em>: 40 × 24 Zeichen in Farbe mit Mosaikgrafik, Seitenwahl mit <code>*Seite#</code>, eine Vermittlungsstelle in der Mitte. Die Vorform des Browsers. Der MUPID der TU Graz war dabei ein vollwertiger Z80-Rechner, in den die Zentrale Programme laden konnte: Telesoftware. Und der Btx-Hack von 1984 machte den CCC bekannt.</p>
+    <div class="code"><dl>
+      <dt>Codierung</dt><dd>CEPT Profil 1: Zeichen + serielle/parallele Attribute, Mosaik, G2-Umlaute</dd><dt>Synchronisation</dt><dd>Start-Stopp, 8N1</dd><dt>Tempo</dt><dd>1200 Bd (V.23: 1200/75; hier V.24 1200/1200)</dd><dt>Leitung</dt><dd>V.24 direkt an die Zentrale; Modem DBT-03 als spätere Stufe</dd></dl>
+      <div class="signal"><svg viewBox="0 0 230 70"><text class="bez" x="4" y="10">Zentrale → MUPID · 1200 Bd</text><g fill="#7dff7a"><rect x="4" y="22" width="40" height="10"/><rect x="48" y="22" width="12" height="10" fill="#ffb347"/><rect x="64" y="22" width="60" height="10"/><rect x="128" y="22" width="12" height="10" fill="#ffb347"/><rect x="144" y="22" width="80" height="10"/></g><g class="bez"><text x="4" y="46">Text</text><text x="46" y="46">ESC 4x</text><text x="64" y="46">Text</text><text x="124" y="46">APA</text><text x="150" y="46">Text …</text></g><text class="bez" x="4" y="64">MUPID → Zentrale: *  5  5  #   (0x13 … 0x1C)</text></svg></div>
+    </div>
+    <div class="aktion"><a href="emulation/btx.html">Emulation öffnen</a><a class="leise" href="https://github.com/realraum/mupid">realraum/mupid</a></div>
+  </div>
+</article>
+</div>
+
+<h2 id="codierung">Codierung im Vergleich</h2>
+<p>Drei Fragen trennen die Epochen: Wo steckt die Information, wie bleiben die Maschinen im Takt, und was ist die kleinste Einheit auf der Leitung?</p>
+<table>
+<tr><th>Gerät</th><th>Information steckt in</th><th>Gleichlauf durch</th><th>Einheit auf der Leitung</th><th>Jahr</th></tr>
+<tr><td>Zeigertelegraph</td><td>Anzahl der Schritte</td><td>gegenseitige Verriegelung</td><td>Stromunterbrechung</td><td>1847</td></tr>
+<tr><td>Hughes</td><td>Zeitlage eines Impulses</td><td>Regler + Korrektur je Druck</td><td>ein Stromstoß je Zeichen</td><td>1855</td></tr>
+<tr><td>Hoffmann / Ferndrucker</td><td>Anzahl der Polwechsel</td><td>Start aus Ruhelage, Auslaufen</td><td>Polwechsel, Dauerstrom für Druck</td><td>1895</td></tr>
+<tr><td>Fernschreiber</td><td>5 Bits (ITA2)</td><td>Start-Stopp je Zeichen</td><td>Schritt 20 ms</td><td>~1930</td></tr>
+<tr><td>VT52</td><td>7 Bits (ASCII) + ESC-Folgen</td><td>Start-Stopp</td><td>Bit ≤ 104 µs</td><td>1975</td></tr>
+<tr><td>LA100</td><td>ASCII + XON/XOFF</td><td>Start-Stopp</td><td>Bit, Flusssteuerung</td><td>1982</td></tr>
+<tr><td>Btx / MUPID</td><td>Seite: Zeichen + Attribute</td><td>Start-Stopp</td><td>Bit 833 µs, Seite ~5 s</td><td>1984</td></tr>
+</table>
+
+<h2 id="aufbau">Aufbau</h2>
+<div class="arch"><svg viewBox="0 0 760 300" aria-label="Aufbau">
+  <defs><marker id="pf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b9a98f"/></marker></defs>
+  <g font-family="Helvetica,Arial" font-size="13" fill="#eadcbc">
+    <rect x="20" y="30" width="170" height="240" rx="8" fill="none" stroke="#6e4c16"/><text x="30" y="52" font-weight="bold">Gegenstellen</text>
+    <text x="30" y="80">Hipp · Hughes · Hoffmann</text><text x="30" y="100">Lorenz · VT52 · LA100</text><text x="30" y="120">MUPID</text>
+    <text x="30" y="160" fill="#b9a98f">Congress: Touch-Notebooks</text><text x="30" y="178" fill="#b9a98f">mit Emulation an denselben</text><text x="30" y="196" fill="#b9a98f">Klemmen</text>
+    <line x1="215" y1="30" x2="215" y2="270" stroke="#d4a84b" stroke-dasharray="5 4"/><text x="215" y="290" text-anchor="middle" font-weight="bold" fill="#d4a84b">Anschlussklemme</text>
+    <rect x="240" y="30" width="200" height="240" rx="8" fill="#d4a84b22" stroke="#d4a84b" stroke-width="2"/><text x="252" y="52" font-weight="bold">Leitungselektronik</text>
+    <text x="252" y="80">Stromschleife 20–60 mA</text><text x="252" y="100">Selbstunterbrecher-Relais</text><text x="252" y="120">Synchron-Impuls</text><text x="252" y="140">±12-V-H-Brücke, 50 Ω</text><text x="252" y="160">RS-232 hinter Isolator</text><text x="252" y="180">Ersatzlast je Port</text><text x="252" y="200">Linienstrommesser</text><text x="252" y="250" fill="#b9a98f">galvanisch getrennt</text>
+    <rect x="480" y="30" width="260" height="100" rx="8" fill="none" stroke="#6e4c16"/><text x="492" y="52" font-weight="bold">Pico 2 W · Leitungsprozessor</text><text x="492" y="76">PIO: Bit- und Ankertiming</text><text x="492" y="96">Synchronlauf, ITA2 ↔ ASCII</text><text x="492" y="116">WLAN zu den Notebooks</text>
+    <rect x="480" y="170" width="260" height="100" rx="8" fill="none" stroke="#6e4c16"/><text x="492" y="192" font-weight="bold">Raspberry Pi 5</text><text x="492" y="216">SIMH: PDP-11 mit Unix V7</text><text x="492" y="236">Debian mit getty</text><text x="492" y="256">Btx-Zentrale (CEPT)</text>
+    <g stroke="#b9a98f" fill="none" stroke-width="1.5"><path d="M190 150 H240" marker-end="url(#pf)" marker-start="url(#pf)"/><path d="M440 80 H480" marker-end="url(#pf)" marker-start="url(#pf)"/><path d="M610 130 V170" marker-end="url(#pf)" marker-start="url(#pf)"/></g>
+    <text x="620" y="155" fill="#b9a98f" font-size="12">ein tty je Leitung</text>
+  </g></svg></div>
+
+<h2 id="demo">Paradedemo</h2>
+<p>Am Hipp-Zeigertelegraphen von 1847 wird <code>ls</code> gewählt. Der Kasten zählt die Schritte, übergibt die Zeichen als <code>tty</code> an Unix V7 auf einer emulierten PDP-11, und die DEC LA100 druckt das Verzeichnis auf Endlospapier. Am MUPID genügt <code>*ls#</code>, und die Btx-Zentrale setzt dasselbe Verzeichnis als Bildschirmtext-Seite. Großbuchstaben-Geräte bekommen auf Unix-Seite <code>stty iuclc</code>, genau wie 1975 an der Teletype.</p>
+
+<h2 id="mitmachen">Mitmachen</h2>
+<p>Alle Emulationen sind einzelne HTML-Dateien ohne externe Abhängigkeiten und laufen in Chrome oder Edge direkt von der Platte. Sie sprechen über WebSerial mit der echten Leitung oder über WLAN mit dem Kasten. Das Kiosk-Skript richtet ein Ubuntu-Notebook als Terminal ein, die Btx-Zentrale läuft auf jedem Linux mit Python.</p>
+<div class="aktion"><a href="emulation/">Alle Emulationen</a><a class="leise" href="kiosk/">Kiosk-Einrichtung</a><a class="leise" href="btx-zentrale/">Btx-Zentrale</a><a class="leise" href="KONZEPT.md">Konzept</a></div>
+<p style="margin-top:20px">Was fehlt: Messwerte von den Originalen (Ankerzeiten, Stromstöße, Spulendaten), die Pico-Firmware des Kastens, die Konformitätsprüfung Original gegen Kasten. Wer Zugang zu einem Hughes, einem Baudot oder einem DBT-03 hat, melde sich.</p>
+</main>
+<footer>RCCW · Amateurfunk- und Makerverein · OE6ZNG · Pöllau, Steiermark · Museum Echophysics · Code unter GPL-3.0, Texte und Zeichnungen CC BY-SA 4.0</footer>
+</body>
+</html>

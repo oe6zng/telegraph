@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Zeigertelegraph</title>
+<!--
+  Zeigertelegraph – Touch-Emulation nach dem Siemens-&-Halske-Prinzip (Selbstunterbrechung, 1847)
+  RCCW · OE6ZNG · Rev A · Einzel-HTML, keine externen Ressourcen (läuft auch vom Pico 2 W aus)
+
+  BETRIEBSARTEN
+   Simulation : Zeiger, Anker und Dekoder laufen im Browser. Dekodierte Zeichen gehen
+                (wenn verbunden) als  ZEICHEN <hex>  an den Kasten, z. B. zur Weitergabe an Linux/LA100.
+   Leitung    : Der Kasten (Pico) ist das Laufwerk mit Anker und Unterbrecher an der echten Schleife.
+                Der Browser liefert nur den Tastenkranz und zeigt, was die Leitung tut.
+
+  PROTOKOLL (Textzeilen, \n-terminiert, WebSocket oder seriell 115200 Bd)
+   Browser -> Kasten:  HALLO                  Verbindungsaufbau
+                       TASTE <n>              Taste n gedrückt (Zielposition, 0 = Kreuz)
+                       ZEICHEN <hh>           (nur Simulation) dekodiertes Zeichen, ASCII hex, 0D = Zeilenende
+   Kasten -> Browser:  SCHRITT <n>            Anker hat gehoben, Zeiger steht jetzt auf n
+                       HALT <n>               Schleife bleibt offen, Zeiger ruht auf n
+                       ZEICHEN <hh>           vom Kasten dekodiertes Zeichen (ASCII hex)
+                       STROM <mA>             Linienstrom für das Instrument
+                       INFO <text> / FEHLER <text>
+
+  Zeilenende-Konvention: Zeiger ruht länger als die eingestellte Haltezeit auf dem Kreuz.
+  Die Skala (ZEICHEN unten) an den echten Apparat anpassen, sobald er vermessen ist.
+-->
+<style>
+:root{
+  --holz:#140c07; --holz2:#3a2416; --messing:#d4a84b; --messing-hell:#f3d892; --messing-dunkel:#6e4c16;
+  --elfenbein:#f4ecd6; --tinte:#2b1d12; --papier:#efe5c8; --amber:#ffb347; --rot:#c0392b; --text:#eadcbc;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:radial-gradient(ellipse at 30% 15%,var(--holz2),var(--holz) 72%);
+  color:var(--text);font-family:Georgia,"Times New Roman",serif;overflow:hidden;
+  touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);height:100vh;gap:14px;padding:12px}
+#dialbox{display:flex;align-items:center;justify-content:center;min-height:0;min-width:0}
+#dial{width:100%;height:100%;max-height:calc(100vh - 24px);display:block}
+aside{display:flex;flex-direction:column;gap:10px;min-height:0}
+.schild{background:linear-gradient(160deg,var(--messing-hell),var(--messing) 45%,var(--messing-dunkel));
+  color:#2a1a08;border-radius:6px;padding:10px 14px;box-shadow:0 2px 6px #0008, inset 0 1px 0 #fff6;text-align:center}
+.schild h1{margin:0;font-size:22px;letter-spacing:.12em;font-variant:small-caps}
+.schild p{margin:2px 0 0;font-size:12px;letter-spacing:.08em}
+.feld{background:#0006;border:1px solid #6e4c1688;border-radius:6px;padding:10px}
+.feld h2{margin:0 0 6px;font-size:13px;font-weight:normal;letter-spacing:.15em;text-transform:uppercase;color:var(--messing)}
+#telegramm{flex:1;min-height:120px;display:flex;flex-direction:column}
+#streifen{flex:1;margin:0;overflow:auto;background:var(--papier);color:#1d1408;border-radius:3px;
+  padding:10px 12px;font:20px/1.35 "Courier New",Courier,monospace;white-space:pre-wrap;word-break:break-all;
+  box-shadow:inset 0 0 18px #a08a5a66;-webkit-user-select:text;user-select:text}
+#cursor{display:inline-block;width:.6em;background:#1d1408;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.reihe{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.reihe label{font-size:13px;min-width:110px}
+select,input[type=text],button{font:inherit;font-size:14px;border-radius:5px;border:1px solid var(--messing-dunkel);
+  background:#1e140d;color:var(--text);padding:6px 8px;min-height:36px}
+input[type=text]{flex:1;min-width:0}
+button{background:linear-gradient(var(--messing-hell),var(--messing));color:#2a1a08;cursor:pointer}
+button:active{filter:brightness(.85)}
+input[type=range]{flex:1;accent-color:var(--messing)}
+.wert{font-size:13px;min-width:44px;text-align:right}
+#status{font-size:13px;display:flex;gap:6px;align-items:center}
+#punkt{width:10px;height:10px;border-radius:50%;background:#555;box-shadow:0 0 4px #000}
+#punkt.ok{background:#5fd35f;box-shadow:0 0 8px #5fd35f}
+#punkt.fehler{background:var(--rot)}
+#instrument svg{width:100%;max-height:120px;display:block}
+details summary{cursor:pointer;color:var(--messing);font-size:13px;letter-spacing:.15em;text-transform:uppercase}
+/* Zeigerscheibe */
+#zeiger{transform-box:view-box;transform-origin:0 0;transition:transform 80ms cubic-bezier(.2,1.7,.4,1)}
+.taste{cursor:pointer}
+.taste .innen{transform-box:fill-box;transform-origin:center;transition:transform 60ms}
+.taste.druck .innen{transform:scale(.9)}
+.taste .rand{stroke:#2a1a08;stroke-width:2}
+.taste.wartet .rand{stroke:var(--amber);stroke-width:7}
+.taste.ziel .rand{stroke:var(--rot);stroke-width:8}
+.taste.aus{opacity:.45}
+@media (max-aspect-ratio:1/1){
+  html,body{overflow:auto}
+  main{grid-template-columns:1fr;height:auto}
+  #dial{max-height:100vw}
+  #telegramm{min-height:220px}
+}
+</style>
+</head>
+<body>
+<main>
+  <div id="dialbox"><svg id="dial" viewBox="-500 -500 1000 1000" aria-label="Zeigerscheibe mit Tastenkranz"></svg></div>
+  <aside>
+    <div class="schild"><h1>Zeigertelegraph</h1><p>Selbstunterbrecher-Prinzip · Siemens &amp; Halske 1847 · Emulation RCCW OE6ZNG</p></div>
+
+    <div class="feld" id="telegramm">
+      <h2>Telegramm</h2>
+      <pre id="streifen"><span id="text"></span><span id="cursor">&nbsp;</span></pre>
+      <div class="reihe" style="margin-bottom:0">
+        <button id="beispiel">Beispiel: LS ⏎</button>
+        <button id="loeschen">Streifen löschen</button>
+      </div>
+    </div>
+
+    <div class="feld" id="instrument">
+      <h2>Linienstrom</h2>
+      <svg viewBox="0 0 220 120" id="meter"></svg>
+    </div>
+
+    <div class="feld">
+      <details id="einst" open>
+        <summary>Betrieb &amp; Leitung</summary>
+        <div class="reihe"><label for="betrieb">Betriebsart</label>
+          <select id="betrieb"><option value="sim">Simulation im Browser</option><option value="leitung">Echte Leitung über Kasten</option></select></div>
+        <div class="reihe"><label for="verbindung">Verbindung</label>
+          <select id="verbindung"><option value="keine">keine</option><option value="wlan">WLAN (Perflex)</option><option value="seriell">USB seriell (WebSerial)</option></select></div>
+        <div class="reihe" id="urlreihe"><label for="url">Kasten</label><input type="text" id="url" spellcheck="false"></div>
+        <div class="reihe"><button id="verbinden">Verbinden</button><div id="status"><span id="punkt"></span><span id="statustext">nicht verbunden</span></div></div>
+        <div class="reihe" id="ratereihe"><label for="rate">Schrittrate</label><input type="range" id="rate" min="2" max="15" step="1"><span class="wert" id="ratew"></span></div>
+        <div class="reihe"><label for="dwell">Zeilenende nach</label><input type="range" id="dwell" min="2" max="8" step="0.5"><span class="wert" id="dwellw"></span></div>
+        <div class="reihe"><label for="ton">Ankerklang</label><input type="checkbox" id="ton"></div>
+      </details>
+    </div>
+  </aside>
+</main>
+
+<script>
+'use strict';
+// ---------- Skala ----------
+const ZEICHEN = '+ABCDEFGHIJKLMNOPQRSTUVWXYZ-./'.split('');   // Position 0 = Kreuz (Ruhestellung, Wortzwischenraum)
+const N = ZEICHEN.length;
+const KREUZ = '\u271A';
+
+// ---------- Einstellungen ----------
+const STD_URL = (location.protocol === 'http:' && location.hostname && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) ? `ws://${location.hostname}:81/zeiger` : 'ws://perflex-telegraph.local:81/zeiger';
+const cfg = Object.assign({ betrieb:'sim', verbindung:'keine', url:STD_URL, rate:6, dwell:4, ton:true }, laden());
+function laden(){ try { return JSON.parse(localStorage.getItem('zeigertelegraph') || '{}'); } catch(e){ return {}; } }
+
+// Vorgaben aus der URL (Kiosk): ?verbindung=wlan|seriell|keine&kasten=ws://…&betrieb=sim|leitung
+try { const q = new URLSearchParams(location.search);
+  if (q.get('kasten')) cfg.url = q.get('kasten');
+  if (q.get('verbindung')) cfg.verbindung = q.get('verbindung');
+  if (q.get('betrieb') && 'betrieb' in cfg) cfg.betrieb = q.get('betrieb');
+} catch(e){}
+function speichern(){ try { localStorage.setItem('zeigertelegraph', JSON.stringify(cfg)); } catch(e){} }
+
+// ---------- SVG-Aufbau ----------
+const NS = 'http://www.w3.org/2000/svg';
+const $ = id => document.getElementById(id);
+function el(tag, attrs, parent, text){
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const dial = $('dial');
+const defs = el('defs', {}, dial);
+function grad(type, id, stops, extra){
+  const g = el(type, Object.assign({id}, extra || {}), defs);
+  stops.forEach(([o,c]) => el('stop', {offset:o, 'stop-color':c}, g));
+}
+grad('radialGradient','gMessing',[[0,'#fbe7a6'],[.55,'#d4a84b'],[1,'#8a611f']],{cx:'.4',cy:'.35',r:'.75'});
+grad('radialGradient','gElfenbein',[[0,'#fffaf0'],[.7,'#efe3c4'],[1,'#cfbf95']],{cx:'.4',cy:'.35',r:'.7'});
+grad('linearGradient','gStahl',[[0,'#16223d'],[.5,'#5878b0'],[1,'#16223d']],{x1:'0',x2:'1',y1:'0',y2:'0'});
+grad('radialGradient','gLack',[[0,'#3b2414'],[1,'#120a05']]);
+const sh = el('filter',{id:'schatten',x:'-20%',y:'-20%',width:'140%',height:'140%'},defs);
+el('feDropShadow',{dx:'3',dy:'5',stdDeviation:'5','flood-color':'#000','flood-opacity':'.55'},sh);
+
+const pt = (r, i) => { const a = i / N * 2 * Math.PI; return [r * Math.sin(a), -r * Math.cos(a)]; };
+
+el('circle',{r:488,fill:'url(#gMessing)',filter:'url(#schatten)'},dial);
+el('circle',{r:476,fill:'url(#gLack)'},dial);
+el('circle',{r:372,fill:'#2a1a08'},dial);
+el('circle',{r:366,fill:'url(#gMessing)'},dial);
+el('circle',{r:356,fill:'none',stroke:'#5a3d10','stroke-width':2},dial);
+el('circle',{r:282,fill:'none',stroke:'#5a3d10','stroke-width':1.5},dial);
+el('path',{id:'ringpfad',d:'M 0 215 A 215 215 0 1 1 0 -215 A 215 215 0 1 1 0 215',fill:'none'},dial);
+const ringtext = el('text',{'font-size':21,'letter-spacing':4,fill:'#5a3d10','text-anchor':'middle'},dial);
+el('textPath',{href:'#ringpfad',startOffset:'50%'},ringtext,'ZEIGERTELEGRAPH · SELBSTUNTERBRECHUNG · RCCW OE6ZNG');
+
+for (let i = 0; i < N; i++){
+  const [x1,y1] = pt(340,i+.5), [x2,y2] = pt(356,i+.5);
+  el('line',{x1,y1,x2,y2,stroke:'#5a3d10','stroke-width':2},dial);
+  const [tx,ty] = pt(318,i);
+  el('text',{x:tx,y:ty+11,'font-size':i===0?36:30,'font-weight':'bold','text-anchor':'middle',fill:'#4a300b'},dial, i===0?KREUZ:ZEICHEN[i]);
+}
+
+// Haltezeit-Ring um das Kreuz
+const [kx,ky] = pt(420,0);
+const UMFANG = 2*Math.PI*47;
+const dwellRing = el('circle',{cx:kx,cy:ky,r:47,fill:'none',stroke:'var(--amber)','stroke-width':6,
+  'stroke-dasharray':UMFANG,'stroke-dashoffset':UMFANG,transform:`rotate(-90 ${kx} ${ky})`,opacity:0},dial);
+
+// Tastenkranz
+const tasten = [];
+for (let i = 0; i < N; i++){
+  const [x,y] = pt(420,i);
+  const g = el('g',{class:'taste',transform:`translate(${x} ${y})`,role:'button','aria-label':i===0?'Kreuz':ZEICHEN[i]},dial);
+  const innen = el('g',{class:'innen'},g);
+  el('circle',{r:37,class:'rand',fill:'url(#gMessing)'},innen);
+  el('circle',{r:30,fill:'url(#gElfenbein)'},innen);
+  el('text',{y:i===0?13:11,'font-size':i===0?38:31,'font-weight':'bold','text-anchor':'middle',fill:'var(--tinte)'},innen,i===0?KREUZ:ZEICHEN[i]);
+  g.addEventListener('pointerdown', ev => { ev.preventDefault(); audioStart(); g.classList.add('druck'); taste(i); });
+  ['pointerup','pointerleave','pointercancel'].forEach(t => g.addEventListener(t, () => g.classList.remove('druck')));
+  tasten.push(g);
+}
+
+// Zeiger
+const zeiger = el('g',{id:'zeiger',filter:'url(#schatten)'},dial);
+el('path',{d:'M -11 70 L -7 -250 L 0 -300 L 7 -250 L 11 70 Z',fill:'url(#gStahl)',stroke:'#0c1324','stroke-width':1.5},zeiger);
+el('circle',{cy:62,r:20,fill:'url(#gStahl)',stroke:'#0c1324','stroke-width':1.5},zeiger);
+el('circle',{r:36,fill:'url(#gMessing)',stroke:'#5a3d10','stroke-width':2},dial);
+el('circle',{r:12,fill:'#3a2a10'},dial);
+el('line',{x1:-10,y1:-4,x2:10,y2:4,stroke:'#c9a050','stroke-width':3},dial);
+
+// ---------- Instrument ----------
+const meter = $('meter');
+el('path',{d:'M 30 105 A 85 85 0 0 1 190 105',fill:'none',stroke:'#d4a84b','stroke-width':2},meter);
+for (let k = 0; k <= 6; k++){
+  const a = (-60 + k*20) * Math.PI/180, r1 = 85, r2 = k%2 ? 77 : 72;
+  el('line',{x1:110+r1*Math.sin(a),y1:110-r1*Math.cos(a),x2:110+r2*Math.sin(a),y2:110-r2*Math.cos(a),stroke:'#d4a84b','stroke-width':2},meter);
+  if (k%2===0) el('text',{x:110+60*Math.sin(a),y:114-60*Math.cos(a),'font-size':12,fill:'#d4a84b','text-anchor':'middle'},meter,String(k*10));
+}
+el('text',{x:110,y:96,'font-size':11,fill:'#a88a50','text-anchor':'middle'},meter,'mA');
+const nadel = el('line',{x1:110,y1:110,x2:110,y2:25,stroke:'#e8432f','stroke-width':2.5,'stroke-linecap':'round'},meter);
+el('circle',{cx:110,cy:110,r:7,fill:'url(#gMessing)'},meter);
+let mWert = 0, mSoll = 0, mFest = false;
+function meterKick(){ if (!mFest) mWert = 0.7 + Math.random()*0.12; }
+(function meterLauf(){
+  if (mFest) mWert += (mSoll - mWert) * 0.3; else mWert *= 0.86;
+  const a = (-60 + 120*Math.min(1,Math.max(0,mWert))) * Math.PI/180;
+  nadel.setAttribute('x2', 110 + 85*Math.sin(a)); nadel.setAttribute('y2', 110 - 85*Math.cos(a));
+  requestAnimationFrame(meterLauf);
+})();
+
+// ---------- Ankerklang ----------
+let ac = null, rausch = null;
+function audioStart(){
+  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    rausch = ac.createBuffer(1, ac.sampleRate * 0.05, ac.sampleRate);
+    const d = rausch.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random()*2 - 1;
+  } catch(e){ ac = null; }
+}
+function burst(t, dauer, freq, lautst){
+  const q = ac.createBufferSource(); q.buffer = rausch;
+  const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 3;
+  const g = ac.createGain(); g.gain.setValueAtTime(lautst, t); g.gain.exponentialRampToValueAtTime(0.001, t + dauer);
+  q.connect(f); f.connect(g); g.connect(ac.destination); q.start(t); q.stop(t + dauer + 0.01);
+}
+function klack(){
+  if (!cfg.ton || !ac || ac.state !== 'running') return;
+  const t = ac.currentTime, dt = Math.min(0.045, 0.4 / cfg.rate);
+  burst(t, 0.014, 2600, 0.6);          // Anker zieht an
+  burst(t + dt, 0.010, 1700, 0.3);     // Anker fällt ab
+}
+
+// ---------- Zeigerwerk ----------
+let pos = 0, winkel = 0;
+const S = { warte:[], ziel:null, rest:0, pause:0, steht:true, seit:performance.now(), zeile:'', fertig:[] };
+let leitungWartet = [];   // Leitung: gedrückte Tasten, auf deren HALT wir warten
+
+function schritt(n){
+  const d = ((n - pos) % N + N) % N;
+  pos = n; winkel += d * 360 / N;
+  zeiger.style.transform = `rotate(${winkel}deg)`;
+  klack(); meterKick();
+}
+function setzeTransition(){
+  zeiger.style.transition = `transform ${Math.round(Math.min(90, 600 / cfg.rate))}ms cubic-bezier(.2,1.7,.4,1)`;
+}
+
+function taste(i, mitCR){
+  if (cfg.betrieb === 'sim'){
+    S.warte.push({ z:i, cr:!!mitCR });
+  } else {
+    if (!verbunden()) { status('Leitung: zuerst mit dem Kasten verbinden', 'fehler'); return; }
+    senden('TASTE ' + i);
+    leitungWartet.push(i);
+  }
+  markiere();
+}
+
+function markiere(){
+  const wartend = new Set(cfg.betrieb === 'sim' ? S.warte.map(w => w.z) : leitungWartet);
+  const ziel = cfg.betrieb === 'sim' ? (S.ziel ? S.ziel.z : -1) : (leitungWartet.length ? leitungWartet[0] : -1);
+  tasten.forEach((t, i) => {
+    t.classList.toggle('ziel', i === ziel);
+    t.classList.toggle('wartet', i !== ziel && wartend.has(i));
+  });
+}
+
+// Simulation: der Browser ist Laufwerk, Anker und Dekoder zugleich
+let simTimer = null;
+function simTakt(){
+  if (S.ziel === null){
+    if (S.pause > 0) { S.pause--; return; }
+    if (!S.warte.length) return;
+    S.ziel = S.warte.shift();
+    S.rest = ((S.ziel.z - pos + N) % N) || N;      // gleiche Taste nochmal = volle Umdrehung
+    S.steht = false; markiere();
+  }
+  schritt((pos + 1) % N);
+  if (--S.rest === 0){
+    const z = S.ziel; S.ziel = null; S.pause = 2;
+    S.steht = true; S.seit = performance.now();
+    dekodiere(z); markiere();
+  }
+}
+function simStart(){
+  simStop();
+  const lauf = () => { simTakt(); simTimer = setTimeout(lauf, 1000 / cfg.rate); };
+  simTimer = setTimeout(lauf, 1000 / cfg.rate);
+}
+function simStop(){ if (simTimer) clearTimeout(simTimer); simTimer = null; }
+
+function dekodiere(z){
+  if (z.z !== 0) ausgabe(ZEICHEN[z.z], true);
+  else {
+    if (S.zeile.length && !S.zeile.endsWith(' ')) ausgabe(' ', true);
+    if (z.cr && S.zeile.trim().length) ausgabe('\r', true);
+  }
+}
+
+// Zeilenende: Zeiger ruht auf dem Kreuz länger als die Haltezeit
+setInterval(() => {
+  const leer = cfg.betrieb === 'sim' ? (S.ziel === null && !S.warte.length) : !leitungWartet.length;
+  const aktiv = S.steht && pos === 0 && leer && S.zeile.trim().length > 0;
+  const frac = aktiv ? Math.min(1, (performance.now() - S.seit) / (cfg.dwell * 1000)) : 0;
+  dwellRing.setAttribute('opacity', frac > 0 ? 1 : 0);
+  dwellRing.setAttribute('stroke-dashoffset', UMFANG * (1 - frac));
+  if (frac >= 1 && cfg.betrieb === 'sim') ausgabe('\r', true);
+}, 50);
+
+// ---------- Telegrammstreifen ----------
+const textEl = $('text'), streifen = $('streifen');
+function ausgabe(c, weitergeben){
+  if (c === '\r' || c === '\n'){ S.fertig.push(S.zeile.replace(/ +$/, '')); S.zeile = ''; if (S.fertig.length > 300) S.fertig.shift(); }
+  else S.zeile += c;
+  textEl.textContent = S.fertig.join('\n') + (S.fertig.length ? '\n' : '') + S.zeile;
+  streifen.scrollTop = streifen.scrollHeight;
+  if (weitergeben && cfg.betrieb === 'sim' && verbunden())
+    senden('ZEICHEN ' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+}
+
+// ---------- Verbindung zum Kasten ----------
+let ws = null, port = null, schreiber = null, leser = null;
+const enc = new TextEncoder();
+function verbunden(){ return (ws && ws.readyState === 1) || !!schreiber; }
+function senden(z){
+  if (ws && ws.readyState === 1) ws.send(z + '\n');
+  else if (schreiber) schreiber.write(enc.encode(z + '\n')).catch(() => {});
+}
+function status(t, art){ $('statustext').textContent = t; $('punkt').className = art || ''; }
+
+async function verbinden(){
+  await trennen();
+  if (cfg.verbindung === 'wlan'){
+    status('verbinde …');
+    try { ws = new WebSocket(cfg.url); } catch(e){ status('Adresse ungültig', 'fehler'); return; }
+    ws.onopen = () => { status('verbunden · WLAN', 'ok'); senden('HALLO'); };
+    ws.onmessage = e => String(e.data).split(/\r?\n/).forEach(z => z.trim() && zeileEin(z));
+    ws.onclose = () => { if (ws) status('getrennt', 'fehler'); ws = null; };
+    ws.onerror = () => status('WLAN-Fehler', 'fehler');
+  } else if (cfg.verbindung === 'seriell'){
+    if (!('serial' in navigator)) { status('WebSerial fehlt (Chrome/Edge nötig)', 'fehler'); return; }
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate:115200 });
+      schreiber = port.writable.getWriter();
+      status('verbunden · USB', 'ok'); senden('HALLO');
+      leseSchleife();
+    } catch(e){ status('Seriell: ' + e.message, 'fehler'); port = null; schreiber = null; }
+  } else status('nicht verbunden');
+}
+async function leseSchleife(){
+  const dec = new TextDecoder(); let puffer = '';
+  try {
+    leser = port.readable.getReader();
+    for (;;){
+      const { value, done } = await leser.read();
+      if (done) break;
+      puffer += dec.decode(value, { stream:true });
+      let i;
+      while ((i = puffer.indexOf('\n')) >= 0){ const z = puffer.slice(0, i).trim(); puffer = puffer.slice(i + 1); if (z) zeileEin(z); }
+    }
+  } catch(e){ status('Seriell getrennt', 'fehler'); }
+  finally { try { leser.releaseLock(); } catch(e){} leser = null; }
+}
+async function trennen(){
+  if (ws){ const w = ws; ws = null; try { w.close(); } catch(e){} }
+  if (leser){ try { await leser.cancel(); } catch(e){} }
+  if (schreiber){ try { schreiber.releaseLock(); } catch(e){} schreiber = null; }
+  if (port){ try { await port.close(); } catch(e){} port = null; }
+}
+
+function zeileEin(z){
+  const m = z.match(/^(\S+)\s*(.*)$/); if (!m) return;
+  const cmd = m[1].toUpperCase(), arg = m[2];
+  const leitung = cfg.betrieb === 'leitung';
+  switch (cmd){
+    case 'SCHRITT': if (leitung){ S.steht = false; schritt(((parseInt(arg, 10) % N) + N) % N); } break;
+    case 'HALT':
+      if (leitung){
+        const n = ((parseInt(arg, 10) % N) + N) % N;
+        if (n !== pos) schritt(n);
+        S.steht = true; S.seit = performance.now();
+        const k = leitungWartet.indexOf(n); if (k >= 0) leitungWartet.splice(0, k + 1);
+        markiere();
+      } break;
+    case 'ZEICHEN': if (leitung){ const c = parseInt(arg, 16); if (!isNaN(c)) ausgabe(String.fromCharCode(c), false); } break;
+    case 'STROM': { const v = parseFloat(arg); if (!isNaN(v)) { mFest = true; mSoll = v / 60; } } break;
+    case 'INFO': status(arg || 'Kasten meldet sich', 'ok'); break;
+    case 'FEHLER': status('Kasten: ' + arg, 'fehler'); break;
+  }
+}
+
+// ---------- Bedienelemente ----------
+function uiSync(){
+  $('betrieb').value = cfg.betrieb; $('verbindung').value = cfg.verbindung; $('url').value = cfg.url;
+  $('rate').value = cfg.rate; $('ratew').textContent = cfg.rate + '/s';
+  $('dwell').value = cfg.dwell; $('dwellw').textContent = cfg.dwell + ' s';
+  $('ton').checked = cfg.ton;
+  $('urlreihe').style.display = cfg.verbindung === 'wlan' ? '' : 'none';
+  $('ratereihe').style.display = cfg.betrieb === 'sim' ? '' : 'none';
+  tasten.forEach(t => t.classList.toggle('aus', cfg.betrieb === 'leitung' && !verbunden()));
+  setzeTransition();
+}
+function betriebWechsel(){
+  S.warte = []; S.ziel = null; leitungWartet = []; mFest = false;
+  if (cfg.betrieb === 'sim') simStart(); else simStop();
+  markiere(); uiSync();
+}
+$('betrieb').onchange = e => { cfg.betrieb = e.target.value; speichern(); betriebWechsel(); };
+$('verbindung').onchange = e => { cfg.verbindung = e.target.value; speichern(); uiSync(); };
+$('url').onchange = e => { cfg.url = e.target.value.trim(); speichern(); };
+$('rate').oninput = e => { cfg.rate = +e.target.value; speichern(); uiSync(); };
+$('dwell').oninput = e => { cfg.dwell = +e.target.value; speichern(); uiSync(); };
+$('ton').onchange = e => { cfg.ton = e.target.checked; speichern(); };
+$('verbinden').onclick = async () => { audioStart(); await verbinden(); uiSync(); };
+$('loeschen').onclick = () => { S.fertig = []; S.zeile = ''; textEl.textContent = ''; };
+$('beispiel').onclick = () => { audioStart(); taste(ZEICHEN.indexOf('L')); taste(ZEICHEN.indexOf('S')); taste(0, true); };
+setInterval(uiSync, 1000);   // Tastensperre folgt dem Verbindungszustand
+
+// Physische Tastatur zum Testen: Buchstaben, Leertaste = Kreuz, Enter = Kreuz mit Zeilenende
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  audioStart();
+  if (e.key === 'Enter'){ taste(0, true); e.preventDefault(); return; }
+  if (e.key === ' '){ taste(0); e.preventDefault(); return; }
+  const i = ZEICHEN.indexOf(e.key.toUpperCase());
+  if (i > 0) taste(i);
+});
+
+uiSync(); betriebWechsel();
+if (cfg.verbindung === 'wlan') verbinden().then(uiSync);
+</script>
+</body>
+</html>

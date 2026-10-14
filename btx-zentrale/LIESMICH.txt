@@ -1,0 +1,33 @@
+BTX-ZENTRALE FÜR DEN MUPID · RCCW OE6ZNG · Rev A
+
+Liefert Bildschirmtext-Seiten (CEPT, 7-Bit-Steuerfolgen) an einen MUPID C2A2
+über V.24 mit 1200 Bd, 8N1. Läuft auf dem Raspberry Pi 5 (oder jedem Linux).
+
+START
+  pip install pyserial              (einmalig; Debian: apt install python3-serial)
+  ./zentrale.py --seriell /dev/ttyUSB0 --ls-verzeichnis /home/hipp
+  Test ohne MUPID:  ./zentrale.py --tcp 2323 --tempo 1200   und   nc localhost 2323
+  (die Zentrale nimmt * und # als 0x13 / 0x1c wie am Terminal, aber auch als ASCII)
+
+AM TERMINAL
+  *Seite#   Seite wählen (Nummer oder Name: *ls#, *uhr#, *mupid#, *ccc#)
+  *#        Startseite         #   Folgeseite        *09#   Seite neu zeigen
+  Ziffer    Kurzwahl laut Seite
+
+SEITEN (seiten/<name>.txt)
+  Kopfzeilen, Leerzeile, dann bis 23 Zeilen à 40 Zeichen. Zeile 24 ist die Dienstzeile.
+  Kopf:   titel: … | hintergrund: farbe | naechste: seite | wahl: 1=seite 2=seite | kosten: 0,00
+          dynamisch: ls | uhr | shell      (shell: kommando: … – nur im Gast-Container!)
+  Token:  {rot}{gruen}{gelb}{blau}{magenta}{cyan}{weiss}{schwarz}  {bg:farbe}  {dh}  {blink}  {normal}
+          {mosaik}…{text}   Blockgrafik
+  Fertige CEPT-Bytes: seiten/<name>.cept werden unverändert gesendet.
+
+MITGELIEFERT
+  0 Startseite · 1 MUPID · 2 Gegenstelle · 3 Btx-Hack 1984 · 9 Mosaik-/Umlaut-Test
+  55 Verzeichnis (*ls#) · 77 Uhr · 88 Unix-Kommando
+
+HINWEISE
+  - Steuerfolgen in 7-Bit-Form, parallele (nicht platzbelegende) Attribute ESC 22 41 (ESC 4x/5x Farben, ESC M/L Größe, SS2 für Umlaute, APA 1F y x).
+    Am MUPID zu prüfen: Umlaute über G2, Dienstzeile (1F 2F 40 …), Mosaik, Bildschirmfarbe.
+  - Jede Seite wird komplett übertragen (500–900 Bytes = 4–8 s bei 1200 Bd), wie im Original.
+  - Geänderte Seiten: Zentrale neu starten.

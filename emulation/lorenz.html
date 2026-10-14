@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Fernschreiber Lorenz</title>
+<!--
+  Lorenz-Fernschreiber (Lo15 / T100-Klasse) – Touch-Emulation, Blattschreiber
+  RCCW · OE6ZNG · Rev A · Einzel-HTML, keine externen Ressourcen
+
+  PRINZIP
+   Start-Stopp-Fernschreiben nach ITA2 (CCITT Nr. 2): 5 Datenschritte, 1 Startschritt (Trennstrom),
+   1,5 Stoppschritte (Zeichenstrom), 50 Bd → 20 ms je Schritt, 150 ms je Zeichen, ca. 400 Zeichen/min.
+   Zwei Ebenen: Buchstaben (Bu, 11111) und Ziffern (Zi, 11011). Wer-da (Zi+D) löst die Kennung aus,
+   Klingel (Zi+J). Zeilenende = Wagenrücklauf (00010) + Zeilenvorschub (01000). 69 Zeichen je Zeile
+   (Original-Blattbreite), hier einstellbar.
+
+  LEITUNG
+   Zum Kasten gehen ITA2-Codes (5 Bit, als Byte 0..31), je Zeichen ein Byte; der Kasten tastet damit die
+   40-mA-Schleife in Start-Stopp mit 20 ms je Schritt. Zurück kommen ITA2-Codes aus der Schleife.
+   Ebenenwechsel werden als eigene Codes gesendet (Bu 0x1F, Zi 0x1B) – wie die echte Maschine.
+   Optional (Set-up) "ASCII-Modus": roher ASCII-Bytestrom (für ein getty mit stty iuclc); die Emulation
+   übersetzt dann ITA2 ↔ ASCII selbst.
+   WebSerial oder WLAN (WebSocket zum Kasten, binär). Ohne Verbindung LOKAL: Blattschreiber-Echo.
+
+  PROTOKOLL-HINWEIS für den Kasten: Bytes 0..31 = ITA2, Byte 0x80+n = n Sekunden Dauer-Trennstrom (Break).
+-->
+<style>
+:root{ --gehaeuse:#6f7a66; --gehaeuse2:#55604e; --gehaeuse3:#3c4537; --taste:#2a2a2a; --taste2:#111; --tasteG:#b0b8a4; --tasteG2:#8a927e;
+  --schrift:#f1efe6; --papier:#f6f1e3; --tinte:#262233; --rot:#c33; --gelb:#e7c04a; --gruen:#5fe36a; }
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#1a1d17;color:var(--schrift);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;overflow:hidden;
+  touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#app{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh}
+#oben{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:0;min-height:0;background:linear-gradient(var(--gehaeuse),var(--gehaeuse2));border-bottom:4px solid var(--gehaeuse3)}
+#drucker{position:relative;display:flex;flex-direction:column;min-height:0;padding:8px 12px 0}
+#leiste{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:6px}
+#marke{font-weight:bold;letter-spacing:.2em;font-size:14px;color:#e8ead9}
+#marke small{font-weight:normal;letter-spacing:.05em;color:#c7cbb8;margin-left:6px}
+.kn{font:inherit;font-size:11px;letter-spacing:.06em;padding:5px 9px;border-radius:4px;cursor:pointer;background:linear-gradient(#4a4a4a,#222);color:#eee;border:1px solid #000}
+#fenster{position:relative;flex:1;min-height:0;background:#2a2d26;border-radius:6px 6px 0 0;box-shadow:inset 0 6px 14px #000a;overflow:hidden}
+#rolle{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+#papier{position:relative;margin:0 auto;background:var(--papier);width:calc(var(--ch) * (var(--spalten) + 6));box-shadow:0 0 18px #000c;padding-bottom:calc(var(--lh)*2.6);
+  background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--lh)*66 - 1px),#c9c3b0 calc(var(--lh)*66 - 1px),#c9c3b0 calc(var(--lh)*66))}
+#text{position:relative;margin:0 calc(var(--ch)*3);font-family:"Courier New",Courier,"Liberation Mono",monospace;font-size:var(--fs);line-height:var(--lh);color:var(--tinte);font-weight:bold}
+.z{height:var(--lh);white-space:pre;text-shadow:0 0 .4px currentColor}
+#walze{position:absolute;left:0;right:0;bottom:0;height:calc(var(--lh)*2.6);pointer-events:none;background:linear-gradient(#0000,#1a1d17cc 30%,#0e100c)}
+#farbband{position:absolute;left:0;right:0;bottom:calc(var(--lh)*1.5);height:3px;background:#2a1a3a;opacity:.85;pointer-events:none}
+#kopf{position:absolute;bottom:calc(var(--lh)*.55);width:calc(var(--ch)*2.2);height:calc(var(--lh)*1.9);margin-left:calc(var(--ch)*-.6);background:linear-gradient(90deg,#3b3b42,#8d8d96 45%,#3b3b42);border-radius:3px 3px 1px 1px;box-shadow:0 2px 6px #000;transition:left 60ms linear;pointer-events:none}
+#seite{display:flex;flex-direction:column;gap:8px;padding:8px 12px;min-height:0;background:#0006}
+.feld{background:#0007;border:1px solid #ffffff22;border-radius:6px;padding:8px 10px}
+.feld h2{margin:0 0 4px;font-size:11px;font-weight:normal;letter-spacing:.18em;text-transform:uppercase;color:#c7cbb8}
+#oszi{width:100%;height:110px;display:block;background:#071007;border-radius:4px;box-shadow:inset 0 0 12px #000}
+.lampen{display:flex;gap:12px;flex-wrap:wrap}
+.lampe{display:flex;flex-direction:column;align-items:center;font-size:9px;letter-spacing:.08em;color:#c7cbb8;gap:3px}
+.lampe i{width:14px;height:8px;border-radius:2px;background:#333;box-shadow:inset 0 1px 2px #0008}
+.lampe.an i{background:var(--gruen);box-shadow:0 0 8px var(--gruen)}
+.lampe.gelb i{background:var(--gelb);box-shadow:0 0 8px var(--gelb)}
+.lampe.rot i{background:var(--rot);box-shadow:0 0 8px var(--rot)}
+.zeile{display:flex;justify-content:space-between;font-size:13px;gap:8px}
+.zahl{font:bold 18px/1 "Courier New",monospace;color:#e7c04a}
+#statustext{font-size:12px;color:#c7cbb8;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* Tastatur: Lorenz – runde dunkle Tasten mit Ring, graue Funktionstasten */
+#tastatur{background:linear-gradient(var(--gehaeuse2),var(--gehaeuse3));padding:10px 14px 12px;display:flex;flex-direction:column;gap:var(--g);--g:6px;--kh:min(6.4vh,56px)}
+.reihe{display:flex;gap:var(--g);justify-content:center}
+.k{position:relative;width:var(--kh);height:var(--kh);border-radius:50%;cursor:pointer;flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;
+  background:radial-gradient(circle at 40% 32%,#555,var(--taste) 50%,var(--taste2));box-shadow:0 0 0 3px #9aa08f,0 4px 0 #3a3a3a,0 6px 6px #0008,inset 0 -3px 4px #000;color:var(--schrift);transition:transform 50ms}
+.k .o{font-size:calc(var(--kh)*.24);color:#e7c04a}.k .u{font-size:calc(var(--kh)*.36);font-weight:bold}
+.k.f{border-radius:8px;width:auto;padding:0 10px;min-width:calc(var(--kh)*1.3);background:linear-gradient(var(--tasteG),var(--tasteG2));color:#1e221a;box-shadow:0 4px 0 #5a614f,0 6px 6px #0008}
+.k.f .u{font-size:calc(var(--kh)*.2);letter-spacing:.05em;text-align:center}
+.k.f.breit{min-width:calc(var(--kh)*2.4)}
+.k.f.leer{min-width:calc(var(--kh)*8)}
+.k.f.rot{background:linear-gradient(#d85a4a,#9a2d22);color:#fff}
+.k.druck{transform:translateY(4px);box-shadow:0 0 0 3px #9aa08f,0 0 0 #3a3a3a,inset 0 -3px 4px #000}
+.k.f.druck{box-shadow:0 0 0 #5a614f}
+.k.ebene::after{content:"";position:absolute;top:-6px;right:-6px;width:12px;height:12px;border-radius:50%;background:var(--gelb);box-shadow:0 0 8px var(--gelb)}
+#setup{position:fixed;top:0;right:0;bottom:0;width:min(380px,100vw);background:#1e2419f4;color:#efe5d2;padding:16px;overflow:auto;transform:translateX(105%);transition:transform .2s;z-index:10;box-shadow:-6px 0 20px #000a;-webkit-user-select:text;user-select:text}
+#setup.offen{transform:none}
+#setup h2{margin:0 0 10px;font-size:15px;letter-spacing:.2em;color:#e7c04a}
+.ze{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
+.ze label{font-size:13px;min-width:150px}
+select,input[type=text]{font:inherit;font-size:14px;background:#120d09;color:#efe5d2;border:1px solid #6d7a5a;border-radius:4px;padding:6px;min-height:34px}
+input[type=text]{flex:1;min-width:0}
+.hinweis{font-size:12px;color:#b9c0a9;line-height:1.45}
+@media print{ body{background:#fff;overflow:visible;height:auto} #app{display:block} #leiste,#walze,#farbband,#kopf,#tastatur,#seite,#setup{display:none!important} #oben{display:block;background:none;border:0} #drucker,#fenster{background:none;box-shadow:none;padding:0} #rolle{position:static} #papier{box-shadow:none;width:auto;background:none} #text{margin:0} }
+</style>
+</head>
+<body>
+<div id="app">
+  <section id="oben">
+    <div id="drucker">
+      <div id="leiste">
+        <span id="marke">LORENZ <small>Fernschreiber Lo15 · ITA2 · 50 Bd · Emulation RCCW OE6ZNG</small></span>
+        <button class="kn" id="bDemo">DEMO: TELEGRAMM</button>
+        <button class="kn" id="bAb">ABREISSEN</button>
+        <button class="kn" id="bSpeichern">SPEICHERN</button>
+        <button class="kn" id="bDrucken">DRUCKEN</button>
+      </div>
+      <div id="fenster"><div id="rolle"><div id="papier"><div id="text"></div></div></div><div id="farbband"></div><div id="walze"></div><div id="kopf"></div></div>
+    </div>
+    <div id="seite">
+      <div class="feld"><h2>Anzeige</h2>
+        <div class="lampen">
+          <div class="lampe" id="lOnline"><i></i>LEITUNG</div><div class="lampe" id="lLokal"><i></i>ORT</div>
+          <div class="lampe" id="lBu"><i></i>BU</div><div class="lampe" id="lZi"><i></i>ZI</div>
+          <div class="lampe" id="lMotor"><i></i>MOTOR</div><div class="lampe" id="lKlingel"><i></i>KLINGEL</div>
+        </div></div>
+      <div class="feld"><h2>Zähler</h2>
+        <div class="zeile"><span>Zeichen gesendet</span><span class="zahl" id="zGes">0</span></div>
+        <div class="zeile"><span>Zeichen empfangen</span><span class="zahl" id="zEmp">0</span></div>
+        <div class="zeile"><span>Spalte</span><span class="zahl" id="zSp">1</span></div>
+        <div id="statustext" style="margin-top:6px">ORT · lokales Blatt</div></div>
+      <div class="feld"><h2>Linienstrom · 40 mA · letzte 1,5 s</h2><canvas id="oszi"></canvas></div>
+      <div class="feld"><h2>Kennung</h2><div class="zeile"><span id="kennungAnz" style="font-family:'Courier New',monospace;font-weight:bold">OE6ZNG RCCW</span><button class="kn" id="bSetup">SET-UP</button></div></div>
+    </div>
+  </section>
+  <section id="tastatur" aria-label="Tastatur"></section>
+</div>
+
+<aside id="setup">
+  <h2>SET-UP</h2>
+  <div class="ze"><label for="verbindung">Verbindung</label>
+    <select id="verbindung"><option value="keine">keine (Ort)</option><option value="wlan">WLAN (Kasten)</option><option value="seriell">USB seriell (WebSerial)</option></select></div>
+  <div class="ze" id="zeUrl"><label for="url">Kasten</label><input type="text" id="url" spellcheck="false"></div>
+  <div class="ze" id="zeBaud"><label for="baud">Baudrate (seriell)</label><select id="baud"><option>50</option><option>75</option><option>110</option><option>300</option><option>1200</option><option>9600</option><option>115200</option></select></div>
+  <div class="ze"><label for="modus">Leitungscode</label>
+    <select id="modus"><option value="ita2">ITA2 (5 Bit, wie Maschine)</option><option value="ascii">ASCII (getty mit stty iuclc)</option></select></div>
+  <div class="ze"><button class="kn" id="verbinden">VERBINDEN</button><button class="kn" id="trennenB">TRENNEN</button></div>
+  <hr style="border-color:#4a5540">
+  <div class="ze"><label for="kennung">Kennung (Wer da)</label><input type="text" id="kennung" maxlength="20"></div>
+  <div class="ze"><label for="spalten">Zeichen je Zeile</label><select id="spalten"><option value="69">69 (Original)</option><option value="72">72</option><option value="80">80</option></select></div>
+  <div class="ze"><label for="echo">Ortsschreiben (Echo beim Senden)</label><input type="checkbox" id="echo"></div>
+  <div class="ze"><label for="autowr">Automatischer WR/ZL am Zeilenende</label><input type="checkbox" id="autowr"></div>
+  <div class="ze"><label for="tempo">50 Bd nachbilden (Druck 150 ms/Zeichen)</label><input type="checkbox" id="tempo"></div>
+  <div class="ze"><label for="ton">Geräusch</label><input type="checkbox" id="ton"></div>
+  <div class="ze"><button class="kn" id="setupZu">SCHLIESSEN</button></div>
+  <p class="hinweis">Tasten mit zwei Belegungen: oben Zi-Ebene (gelb), unten Bu-Ebene. Die Maschine schaltet selbst um und sendet den Umschaltcode mit.
+  WER DA (Zi+D) fordert die Kennung der Gegenstelle an; eingehende Anforderung beantwortet die Emulation automatisch mit der eigenen Kennung.
+  Notebook-Tastatur funktioniert; Enter sendet WR+ZL.</p>
+</aside>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+// ---------- ITA2 (CCITT Nr. 2, deutsche Belegung) ----------
+const BU = ['\0','E','\n','A',' ','S','I','U','\r','D','R','J','N','F','C','K','T','Z','L','W','H','Y','P','Q','O','B','G','ZI','M','X','V','BU'];
+const ZI = ['\0','3','\n','-',' ','\'','8','7','\r','WD','4','KL',',','#',':','(','5','+',')','2','£','6','0','1','9','?','&','ZI','.','/','=','BU'];
+const CODE_BU = 0x1f, CODE_ZI = 0x1b, CODE_WR = 0x08, CODE_ZL = 0x02, CODE_SP = 0x04;
+const buIndex = {}, ziIndex = {}; BU.forEach((c, i) => { if (c.length === 1) buIndex[c] = i; }); ZI.forEach((c, i) => { if (c.length === 1) ziIndex[c] = i; });
+ziIndex['WD'] = 9; ziIndex['KL'] = 11;
+
+// ---------- Einstellungen ----------
+const STD_URL = (location.protocol === 'http:' && location.hostname && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) ? `ws://${location.hostname}:81/lorenz` : 'ws://perflex-telegraph.local:81/lorenz';
+const cfg = Object.assign({ verbindung:'keine', url:STD_URL, baud:50, modus:'ita2', kennung:'OE6ZNG RCCW', spalten:69, echo:true, autowr:true, tempo:true, ton:true }, laden());
+function laden(){ try { return JSON.parse(localStorage.getItem('lorenz') || '{}'); } catch(e){ return {}; } }
+function speichern(){ try { localStorage.setItem('lorenz', JSON.stringify(cfg)); } catch(e){} }
+try { const q = new URLSearchParams(location.search); if (q.get('kasten')) cfg.url = q.get('kasten'); if (q.get('verbindung')) cfg.verbindung = q.get('verbindung'); } catch(e){}
+
+// ---------- Blattschreiber ----------
+const textEl = $('text'), rolle = $('rolle'), papier = $('papier'), kopf = $('kopf');
+let zeilen = [], cur = 0, col = 0, chPx = 8, lhPx = 14, ebeneDruck = 'bu';
+let gesendet = 0, empfangen = 0;
+function neueZeile(){ const z = { c:[], el:document.createElement('div') }; z.el.className = 'z'; z.el.style.opacity = (0.86 + Math.random()*0.14).toFixed(2); textEl.appendChild(z.el); zeilen.push(z); return z; }
+function sichere(i){ while (zeilen.length <= i) neueZeile(); return zeilen[i]; }
+function zeichne(z){ z.el.textContent = z.c.map(c => c || ' ').join(''); }
+function druckeZeichen(ch){
+  if (col >= cfg.spalten){ if (cfg.autowr){ col = 0; zeilenvorschub(); } else col = cfg.spalten - 1; }
+  const z = sichere(cur); for (let i = 0; i < col; i++) if (!z.c[i]) z.c[i] = ' ';
+  z.c[col] = (z.c[col] && z.c[col] !== ' ' && ch !== ' ') ? z.c[col] : ch;      // Überdruck: Erstes bleibt (Nadelbild)
+  if (ch !== ' ') z.c[col] = ch; zeichne(z); col++; tonTyp(); stelleKopf();
+}
+function wagenruecklauf(){ tonWR(col / cfg.spalten); col = 0; stelleKopf(); }
+function zeilenvorschub(){ cur++; sichere(cur); tonZL(); kuerzen(); stelleKopf(); }
+function kuerzen(){ if (zeilen.length > 2000){ const weg = zeilen.splice(0, 500); weg.forEach(z => z.el.remove()); cur -= 500; } }
+function stelleKopf(){ kopf.style.left = (papier.offsetLeft + 3 * chPx + Math.min(col, cfg.spalten - 1) * chPx) + 'px'; rolle.scrollTop = Math.max(0, (cur + 1) * lhPx + lhPx * 2.6 - rolle.clientHeight); $('zSp').textContent = col + 1; }
+function masse(){
+  const r = document.documentElement.style; r.setProperty('--spalten', cfg.spalten);
+  const verf = $('fenster').clientWidth - 20; const fs = Math.max(8, Math.min(20, verf / ((cfg.spalten + 6) * 0.6))); r.setProperty('--fs', fs.toFixed(2) + 'px');
+  const m = document.createElement('span'); m.style.cssText = 'position:absolute;visibility:hidden;white-space:pre'; m.textContent = 'M'.repeat(100); textEl.appendChild(m); chPx = m.getBoundingClientRect().width / 100; m.remove();
+  lhPx = Math.round(chPx * 10 / 6); r.setProperty('--ch', chPx + 'px'); r.setProperty('--lh', lhPx + 'px'); stelleKopf();
+}
+window.addEventListener('resize', masse);
+
+// ---------- Empfang (ITA2-Codes) mit 50-Bd-Nachbildung ----------
+const spur = [], cv = $('oszi'), cx = cv.getContext('2d');
+const rx = []; let rxZeit = 0;
+function empfangeCodes(codes){ for (const c of codes) rx.push(c & 0x1f); }
+function empfangeAscii(bytes){ for (const b of bytes){ for (const c of asciiZuIta2(String.fromCharCode(b & 0x7f), 'rx')) rx.push(c); } }
+let rxEbene = 'bu';
+function verarbeite(code){
+  empfangen++; $('zEmp').textContent = empfangen; spur.push([performance.now(), code]); if (spur.length > 400) spur.shift();
+  if (code === CODE_BU){ rxEbene = 'bu'; lampenEbene(); return; } if (code === CODE_ZI){ rxEbene = 'zi'; lampenEbene(); return; }
+  const ch = (rxEbene === 'bu' ? BU : ZI)[code];
+  if (code === CODE_WR){ wagenruecklauf(); return; } if (code === CODE_ZL){ zeilenvorschub(); return; }
+  if (ch === 'WD'){ sendeKennung(); return; } if (ch === 'KL'){ klingel(); return; }
+  if (ch === '\0') return; druckeZeichen(ch);
+}
+function lampenEbene(){ $('lBu').classList.toggle('an', rxEbene === 'bu'); $('lZi').classList.toggle('gelb', rxEbene === 'zi'); }
+let motorBis = 0;
+(function takt(){
+  const jetzt = performance.now();
+  if (rx.length){ motorBis = jetzt + 1500;
+    if (cfg.tempo){ if (rxZeit < jetzt - 200) rxZeit = jetzt; while (rx.length && rxZeit <= jetzt){ verarbeite(rx.shift()); rxZeit += 150; } }
+    else while (rx.length) verarbeite(rx.shift()); }
+  $('lMotor').classList.toggle('an', jetzt < motorBis); oszi(jetzt); requestAnimationFrame(takt);
+})();
+
+// ---------- Senden ----------
+let txEbene = 'bu';
+function asciiZuIta2(s, richtung){
+  const out = []; let eb = richtung === 'rx' ? rxEbene : txEbene;
+  for (let ch of s.toUpperCase()){
+    if (ch === '\n'){ out.push(CODE_WR, CODE_ZL); continue; } if (ch === '\r') continue;
+    if (ch === ' '){ out.push(CODE_SP); continue; }
+    let code, need;
+    if (buIndex[ch] !== undefined && ch !== '\0'){ code = buIndex[ch]; need = 'bu'; }
+    else if (ziIndex[ch] !== undefined){ code = ziIndex[ch]; need = 'zi'; }
+    else if (ch === 'Ä'){ return asciiZuIta2('AE', richtung); } else if (ch === 'Ö'){ return asciiZuIta2('OE', richtung); } else if (ch === 'Ü'){ return asciiZuIta2('UE', richtung); } else if (ch === 'ß'){ return asciiZuIta2('SS', richtung); }
+    else continue;
+    if (need !== eb){ out.push(need === 'bu' ? CODE_BU : CODE_ZI); eb = need; }
+    out.push(code);
+  }
+  if (richtung === 'rx') rxEbene = eb; else txEbene = eb;
+  return out;
+}
+function ita2ZuAscii(codes){ let s = '', eb = txEbene; for (const c of codes){ if (c === CODE_BU){ eb = 'bu'; continue; } if (c === CODE_ZI){ eb = 'zi'; continue; } const ch = (eb === 'bu' ? BU : ZI)[c]; if (ch === '\0' || ch.length > 1) continue; s += ch === '\r' ? '' : ch === '\n' ? '\n' : ch; } return s; }
+function sendeCodes(codes){
+  gesendet += codes.filter(c => c !== CODE_BU && c !== CODE_ZI).length; $('zGes').textContent = gesendet;
+  for (const c of codes){ spur.push([performance.now(), c]); if (c === CODE_BU) txEbene = 'bu'; if (c === CODE_ZI) txEbene = 'zi'; }
+  if (verbunden()){
+    if (cfg.modus === 'ascii'){ const s = ita2ZuAscii(codes); sendeRoh([...new TextEncoder().encode(s.toLowerCase())]); }
+    else sendeRoh(codes);
+    if (cfg.echo) empfangeCodes(codes);
+  } else empfangeCodes(codes);
+  tastenEbene();
+}
+function sendeText(s){ sendeCodes(asciiZuIta2(s, 'tx')); }
+function kennungCodes(){ txEbene = 'bu'; return [CODE_WR, CODE_ZL, CODE_BU, ...asciiZuIta2(cfg.kennung, 'tx'), CODE_WR, CODE_ZL]; }
+function sendeKennung(){ setTimeout(() => sendeCodes(kennungCodes()), 400); }
+function klingel(){ ton(1200, 0.6, 0.25, 'sine'); const l = $('lKlingel'); l.classList.add('rot'); setTimeout(() => l.classList.remove('rot'), 800); }
+
+// ---------- Oszilloskop: Start-Stopp-Zeichen ----------
+function oszi(t){
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w*dpr)){ cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr); }
+  cx.setTransform(dpr,0,0,dpr,0,0); cx.fillStyle = '#071007'; cx.fillRect(0,0,w,h);
+  const spanne = 1500, t0 = t - spanne, yZ = 14, yT = h - 14;   // Zeichenstrom oben (40 mA), Trennstrom unten (0)
+  cx.strokeStyle = '#0f3a12'; for (let i = 0; i <= 10; i++){ const x = i/10*w; cx.beginPath(); cx.moveTo(x,0); cx.lineTo(x,h); cx.stroke(); }
+  cx.fillStyle = '#4fae4c'; cx.font = '10px Courier New, monospace'; cx.fillText('40 mA', 4, yZ - 3); cx.fillText('0', 4, yT + 11);
+  cx.strokeStyle = '#7dff7a'; cx.lineWidth = 2; cx.shadowColor = '#7dff7a'; cx.shadowBlur = 6; cx.beginPath();
+  // Ruhe = Zeichenstrom. Je Zeichen: Start (0) 20 ms, 5 Bits LSB zuerst, Stopp 30 ms
+  let x = 0; cx.moveTo(0, yZ); let last = yZ;
+  const ereignisse = spur.filter(e => e[0] > t0 - 200).sort((a,b) => a[0]-b[0]);
+  for (const [ts, code] of ereignisse){
+    const bits = [0, code & 1, (code>>1)&1, (code>>2)&1, (code>>3)&1, (code>>4)&1, 1, 1];
+    for (let i = 0; i < 8; i++){ const dauer = i === 7 ? 10 : 20; const xs = (ts - t0 + i*20) / spanne * w, xe = xs + dauer / spanne * w; const y = bits[i] ? yZ : yT;
+      if (xe < 0) continue; cx.lineTo(Math.max(0, xs), last); cx.lineTo(Math.max(0, xs), y); cx.lineTo(Math.min(w, xe), y); last = y; }
+  }
+  cx.lineTo(w, last); cx.stroke(); cx.shadowBlur = 0;
+}
+
+// ---------- Leitung ----------
+let ws = null, port = null, schreiber = null, leser = null;
+function verbunden(){ return (ws && ws.readyState === 1) || !!schreiber; }
+function sendeRoh(arr){ const u = Uint8Array.from(arr); if (ws && ws.readyState === 1) ws.send(u); else if (schreiber) schreiber.write(u).catch(() => {}); }
+function eingang(bytes){ if (cfg.modus === 'ascii') empfangeAscii(bytes); else empfangeCodes(bytes); }
+function status(t){ $('statustext').textContent = t; lampen(); }
+function lampen(){ $('lOnline').classList.toggle('an', verbunden()); $('lLokal').classList.toggle('gelb', !verbunden()); }
+async function verbinden(){
+  await trennen();
+  if (cfg.verbindung === 'wlan'){ status('verbinde …'); try { ws = new WebSocket(cfg.url); } catch(e){ status('Adresse ungültig'); return; }
+    ws.binaryType = 'arraybuffer'; ws.onopen = () => status('LEITUNG · WLAN'); ws.onmessage = e => eingang(typeof e.data === 'string' ? new TextEncoder().encode(e.data) : new Uint8Array(e.data));
+    ws.onclose = () => { ws = null; status('getrennt · ORT'); }; ws.onerror = () => status('WLAN-Fehler');
+  } else if (cfg.verbindung === 'seriell'){ if (!('serial' in navigator)){ status('WebSerial fehlt (Chrome/Edge nötig)'); return; }
+    try { port = await navigator.serial.requestPort(); await port.open({ baudRate:+cfg.baud, dataBits:cfg.modus === 'ita2' && +cfg.baud <= 75 ? 5 : 8, parity:'none', stopBits:+cfg.baud <= 75 ? 2 : 1 });
+      schreiber = port.writable.getWriter(); status('LEITUNG · USB ' + cfg.baud + ' Bd'); leseSchleife();
+    } catch(e){ status('Seriell: ' + e.message); port = null; schreiber = null; }
+  } else status('ORT · lokales Blatt');
+}
+async function leseSchleife(){ try { leser = port.readable.getReader(); for (;;){ const { value, done } = await leser.read(); if (done) break; if (value) eingang(value); } } catch(e){ status('Seriell getrennt'); } finally { try { leser.releaseLock(); } catch(e){} leser = null; lampen(); } }
+async function trennen(){ if (ws){ const w = ws; ws = null; try { w.close(); } catch(e){} } if (leser){ try { await leser.cancel(); } catch(e){} } if (schreiber){ try { schreiber.releaseLock(); } catch(e){} schreiber = null; } if (port){ try { await port.close(); } catch(e){} port = null; } lampen(); }
+
+// ---------- Klang ----------
+let ac = null, rausch = null;
+function audioStart(){ if (ac){ if (ac.state === 'suspended') ac.resume(); return; } try { ac = new (window.AudioContext || window.webkitAudioContext)(); rausch = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = rausch.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random()*2-1; } catch(e){ ac = null; } }
+function hoerbar(){ return cfg.ton && ac && ac.state === 'running'; }
+function burst(dauer, freq, q, l, v){ if (!hoerbar()) return; const t = ac.currentTime + (v||0); const s = ac.createBufferSource(); s.buffer = rausch; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; const g = ac.createGain(); g.gain.setValueAtTime(l, t); g.gain.exponentialRampToValueAtTime(0.001, t + dauer); s.connect(f); f.connect(g); g.connect(ac.destination); s.start(t, Math.random()*0.5); s.stop(t + dauer + 0.02); }
+function ton(f, d, l, typ){ if (!hoerbar()) return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.type = typ || 'square'; o.frequency.value = f; g.gain.setValueAtTime(l, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + 0.01); }
+function tonTyp(){ burst(0.03, 900, 2, 0.7); burst(0.02, 2800, 3, 0.3, 0.01); } function tonWR(a){ burst(0.06 + 0.2*a, 500, 1.5, 0.3); burst(0.04, 220, 2, 0.5, 0.06 + 0.2*a); } function tonZL(){ burst(0.03, 1100, 4, 0.4); } function tonTaste(){ burst(0.02, 1500, 3, 0.3); }
+
+// ---------- Tastatur (Lorenz-Belegung: oben Zi, unten Bu) ----------
+const T = (bu, zi) => ({ bu, zi }); const F = (l, a, cls) => ({ l, a, f:true, cls: cls || '' });
+const REIHEN = [
+  [T('Q','1'),T('W','2'),T('E','3'),T('R','4'),T('T','5'),T('Z','6'),T('U','7'),T('I','8'),T('O','9'),T('P','0'), F('WR','wr'), F('ZL','zl')],
+  [T('A','-'),T('S','\''),T('D','WD'),T('F','#'),T('G','&'),T('H','£'),T('J','KL'),T('K','('),T('L',')'), F('BU','bu'), F('ZI','zi')],
+  [T('Y','+'),T('X','/'),T('C',':'),T('V','='),T('B','?'),T('N',','),T('M','.'), F('WER DA','wd','breit'), F('KLINGEL','kl','breit')],
+  [F('SET-UP','setup','breit'), F('ZWISCHENRAUM','sp','leer'), F('HIER IST','hier','breit'), F('DAUERTRENNUNG','break','breit rot')]
+];
+const tastatur = $('tastatur'), tastenBu = [], tastenZi = [];
+for (const r of REIHEN){ const d = document.createElement('div'); d.className = 'reihe';
+  for (const t of r){ const k = document.createElement('div'); k.className = 'k' + (t.f ? ' f ' + t.cls : '');
+    k.innerHTML = t.f ? `<span class="u">${t.l}</span>` : `<span class="o">${t.zi === 'WD' ? 'WER DA' : t.zi === 'KL' ? 'KL' : t.zi}</span><span class="u">${t.bu}</span>`;
+    if (t.a === 'bu') tastenBu.push(k); if (t.a === 'zi') tastenZi.push(k);
+    k.addEventListener('pointerdown', ev => { ev.preventDefault(); audioStart(); k.classList.add('druck'); tonTaste(); drueck(t); });
+    ['pointerup','pointerleave','pointercancel'].forEach(e => k.addEventListener(e, () => k.classList.remove('druck')));
+    d.appendChild(k); } tastatur.appendChild(d); }
+function tastenEbene(){ tastenBu.forEach(k => k.classList.toggle('ebene', txEbene === 'bu')); tastenZi.forEach(k => k.classList.toggle('ebene', txEbene === 'zi')); }
+function drueck(t){
+  if (!t.f){ const ch = txEbene === 'bu' ? t.bu : t.zi; if (ch === 'WD'){ sendeCodes([9]); return; } if (ch === 'KL'){ sendeCodes([11]); return; } sendeCodes([(txEbene === 'bu' ? buIndex : ziIndex)[ch]]); return; }
+  switch (t.a){
+    case 'wr': sendeCodes([CODE_WR]); break; case 'zl': sendeCodes([CODE_ZL]); break; case 'sp': sendeCodes([CODE_SP]); break;
+    case 'bu': sendeCodes([CODE_BU]); break; case 'zi': sendeCodes([CODE_ZI]); break;
+    case 'wd': sendeCodes(txEbene === 'zi' ? [9] : [CODE_ZI, 9]); break; case 'kl': sendeCodes(txEbene === 'zi' ? [11] : [CODE_ZI, 11]); break;
+    case 'hier': sendeCodes(kennungCodes()); break;
+    case 'break': if (verbunden() && cfg.modus === 'ita2') sendeRoh([0x80 + 2]); else if (port && port.setSignals) port.setSignals({ break:true }).then(() => setTimeout(() => port && port.setSignals({ break:false }).catch(()=>{}), 2000)).catch(()=>{}); status('Dauertrennung 2 s'); break;
+    case 'setup': $('setup').classList.toggle('offen'); break;
+  }
+}
+document.addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('#setup')) return; audioStart();
+  if (e.key === 'Enter'){ sendeCodes([CODE_WR, CODE_ZL]); e.preventDefault(); return; }
+  if (e.key.length === 1 && !e.ctrlKey && !e.altKey){ tonTaste(); sendeText(e.key); e.preventDefault(); }
+});
+
+// ---------- Bedienung ----------
+$('bDemo').onclick = () => { audioStart(); const d = 'ZCZC 041 14.10.26 0855\nTELEGRAMM AN RCCW OE6ZNG =\nDIE GEGENSTELLE SPRICHT MIT 7 EPOCHEN. HIPP, HUGHES, HOFFMANN,\nLORENZ, VT52, LA100 UND MUPID AN EINER LEITUNG.\nWAS UEBER DIE LEITUNG GEHT, IST ECHT +\n= 40C3 +\nNNNN\n'; empfangeCodes([...asciiZuIta2(d, 'rx'), CODE_ZI, 9]); };
+$('bAb').onclick = () => { zeilen.forEach(z => z.el.remove()); zeilen = []; col = 0; einlegen(); };
+function einlegen(){ const n = Math.max(4, Math.ceil(rolle.clientHeight / lhPx)); for (let i = 0; i < n; i++) neueZeile(); cur = n - 1; stelleKopf(); }
+$('bSpeichern').onclick = () => { try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([zeilen.map(z => z.c.map(c => c||' ').join('').replace(/\s+$/, '')).join('\n').replace(/^\n+/, '')], { type:'text/plain' })); a.download = 'lorenz-' + new Date().toISOString().slice(0,19).replace(/[:T]/g,'-') + '.txt'; document.body.appendChild(a); a.click(); a.remove(); } catch(e){} };
+$('bDrucken').onclick = () => window.print();
+function setupSync(){ $('verbindung').value = cfg.verbindung; $('url').value = cfg.url; $('baud').value = cfg.baud; $('modus').value = cfg.modus; $('kennung').value = cfg.kennung; $('spalten').value = cfg.spalten;
+  ['echo','autowr','tempo','ton'].forEach(k => $(k).checked = cfg[k]); $('kennungAnz').textContent = cfg.kennung;
+  $('zeUrl').style.display = cfg.verbindung === 'wlan' ? '' : 'none'; $('zeBaud').style.display = cfg.verbindung === 'seriell' ? '' : 'none'; }
+['verbindung','url','baud','modus','kennung','spalten'].forEach(k => $(k).onchange = e => { cfg[k] = ['baud','spalten'].includes(k) ? +e.target.value : e.target.value.trim(); speichern(); setupSync(); if (k === 'spalten') masse(); });
+['echo','autowr','tempo','ton'].forEach(k => $(k).onchange = e => { cfg[k] = e.target.checked; speichern(); });
+$('verbinden').onclick = () => { audioStart(); verbinden(); }; $('trennenB').onclick = () => trennen().then(() => status('ORT · lokales Blatt')); $('setupZu').onclick = () => $('setup').classList.remove('offen'); $('bSetup').onclick = () => $('setup').classList.add('offen');
+setupSync(); masse(); einlegen(); lampen(); lampenEbene(); tastenEbene();
+if (cfg.verbindung === 'wlan') verbinden();
+</script>
+</body>
+</html>

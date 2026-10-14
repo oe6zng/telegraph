@@ -1,0 +1,5 @@
+titel: Uhrzeit
+dynamisch: uhr
+hintergrund: blau
+naechste: 0
+wahl: 0=0

@@ -1,0 +1,5 @@
+titel: Verzeichnis
+dynamisch: ls
+hintergrund: schwarz
+naechste: 0
+wahl: 0=0
